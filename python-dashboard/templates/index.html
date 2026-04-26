@@ -1,0 +1,494 @@
+{% extends "base.html" %}
+{% block content %}
+
+<div x-data="dashboard()" x-init="init()" x-cloak>
+
+  <!-- ── Header ──────────────────────────────────────────────────────────── -->
+  <header class="sticky top-0 z-50 border-b border-gray-200 dark:border-gray-800 bg-white/90 dark:bg-gray-950/90 backdrop-blur">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="flex items-center justify-center h-9 w-9 rounded-lg bg-blue-500 text-white">
+          <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke-width="2"/><path stroke-width="2" d="M2 12h20M12 2a15.3 15.3 0 010 20M12 2a15.3 15.3 0 000 20"/></svg>
+        </div>
+        <div>
+          <h1 class="text-lg font-bold leading-tight" x-text="cfg.dashboardName"></h1>
+          <p class="text-xs text-gray-500 dark:text-gray-400">
+            Tracking: <span x-text="cfg.searchTopic"></span> · 6 sources
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 flex-wrap justify-end">
+        <!-- AI Rewrite -->
+        <button @click="toggleRewrites()" :disabled="loading || rewriting"
+          :class="showRewritten && rewrites.size > 0 ? 'btn btn-active' : 'btn btn-outline'">
+          <svg class="h-3.5 w-3.5" :class="rewriting ? 'spinner' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" d="M5 3l14 9-14 9V3z"/></svg>
+          <span x-show="!rewriting" x-text="showRewritten && rewrites.size > 0 ? 'Show Original' : 'AI Rewrite'"></span>
+          <span x-show="rewriting" x-text="'Rewriting ' + rewriteProgress.done + '/' + rewriteProgress.total"></span>
+        </button>
+
+        <!-- Translate -->
+        <button @click="toggleTranslations()" :disabled="loading || translating"
+          :class="showTranslated && translations.size > 0 ? 'btn btn-active' : 'btn btn-outline'">
+          <svg class="h-3.5 w-3.5" :class="translating ? 'spinner' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129"/></svg>
+          <span x-show="!translating" x-text="showTranslated && translations.size > 0 ? 'Show Original' : 'Translate → ' + cfg.translationTargetLanguage.split('/')[0]"></span>
+          <span x-show="translating" x-text="translateProgress.done + '/' + translateProgress.total"></span>
+        </button>
+
+        <!-- Refresh -->
+        <button @click="refresh()" :disabled="loading" class="btn btn-outline">
+          <svg class="h-3.5 w-3.5" :class="loading ? 'spinner' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+          Refresh
+        </button>
+
+        <!-- X Feed -->
+        <a href="/twitter" class="btn btn-outline">
+          <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+          X Feed
+        </a>
+
+        <!-- Settings -->
+        <button @click="settingsOpen = true" class="btn btn-outline">
+          <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3" stroke-width="2"/></svg>
+          Settings
+        </button>
+
+        <!-- Theme toggle -->
+        <button @click="$store.themeStore.toggle()" class="btn btn-outline w-9 justify-center px-0">
+          <svg x-show="!$store.themeStore.dark" class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707M17.657 17.657l-.707-.707M6.343 6.343l-.707-.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+          <svg x-show="$store.themeStore.dark" class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ── Progress banners ─────────────────────────────────────────────────── -->
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 space-y-2">
+    <div x-show="translating" class="card p-3 border-blue-400/30 bg-blue-500/5">
+      <div class="flex items-center gap-3">
+        <svg class="h-4 w-4 text-blue-400 spinner" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129"/></svg>
+        <div class="flex-1">
+          <p class="text-sm font-medium">Translating to <span x-text="cfg.translationTargetLanguage"></span>...</p>
+          <div class="mt-1.5 h-1.5 bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden">
+            <div class="h-full bg-blue-500 rounded-full progress-bar" :style="'width:' + (translateProgress.total > 0 ? (translateProgress.done/translateProgress.total*100) : 0) + '%'"></div>
+          </div>
+          <p class="text-xs text-gray-500 mt-1" x-text="translateProgress.done + ' of ' + translateProgress.total + ' articles'"></p>
+        </div>
+      </div>
+    </div>
+
+    <div x-show="rewriting" class="card p-3 border-purple-400/30 bg-purple-500/5">
+      <div class="flex items-center gap-3">
+        <svg class="h-4 w-4 text-purple-400 spinner" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" d="M5 3l14 9-14 9V3z"/></svg>
+        <div class="flex-1">
+          <p class="text-sm font-medium">AI Rewriting articles...</p>
+          <div class="mt-1.5 h-1.5 bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden">
+            <div class="h-full bg-purple-500 rounded-full progress-bar" :style="'width:' + (rewriteProgress.total > 0 ? (rewriteProgress.done/rewriteProgress.total*100) : 0) + '%'"></div>
+          </div>
+          <p class="text-xs text-gray-500 mt-1" x-text="rewriteProgress.done + ' of ' + rewriteProgress.total + ' articles'"></p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Main content ─────────────────────────────────────────────────────── -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- Stats -->
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+      <div class="card p-4">
+        <p class="text-xs text-gray-500 uppercase tracking-wide mb-1">Total Articles</p>
+        <p class="text-2xl font-bold" x-text="loading ? '...' : filtered.length"></p>
+      </div>
+      <div class="card p-4">
+        <p class="text-xs text-gray-500 uppercase tracking-wide mb-1">Sources Active</p>
+        <p class="text-2xl font-bold" x-text="loading ? '...' : Object.values(meta.source_breakdown || {}).filter(v => v > 0).length"></p>
+      </div>
+      <div class="card p-4">
+        <p class="text-xs text-gray-500 uppercase tracking-wide mb-1">Translated</p>
+        <p class="text-2xl font-bold" x-text="translations.size + rewrites.size > 0 ? translations.size : '—'"></p>
+      </div>
+      <div class="card p-4">
+        <p class="text-xs text-gray-500 uppercase tracking-wide mb-1">Rewritten</p>
+        <p class="text-2xl font-bold" x-text="rewrites.size > 0 ? rewrites.size : '—'"></p>
+      </div>
+    </div>
+
+    <!-- Source breakdown -->
+    <template x-if="Object.keys(meta.source_breakdown || {}).length > 0">
+      <div class="flex flex-wrap gap-2">
+        <template x-for="[src, count] in Object.entries(meta.source_breakdown || {})">
+          <span class="badge px-2.5 py-1 text-xs rounded-full"
+            :class="count > 0 ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300' : 'bg-gray-100 dark:bg-gray-800 text-gray-400'">
+            <span x-text="src"></span>: <span x-text="count"></span>
+          </span>
+        </template>
+      </div>
+    </template>
+
+    <!-- Errors -->
+    <template x-if="(meta.errors || []).length > 0">
+      <div class="card p-3 border-yellow-400/30 bg-yellow-500/5">
+        <p class="text-sm font-medium text-yellow-600 dark:text-yellow-400 mb-1">Some sources had errors:</p>
+        <template x-for="err in (meta.errors || [])">
+          <p class="text-xs text-gray-500" x-text="err.source + ': ' + err.message"></p>
+        </template>
+      </div>
+    </template>
+
+    <!-- Search & Filters -->
+    <div class="flex flex-wrap gap-3 items-center">
+      <div class="relative flex-1 min-w-[200px]">
+        <svg class="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+        <input type="search" x-model="searchQuery" placeholder="Search articles..." class="w-full pl-9">
+      </div>
+      <select x-model="dateFilter" class="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-1.5 text-sm">
+        <option value="all">All time</option>
+        <option value="today">Today</option>
+        <option value="24h">Last 24h</option>
+        <option value="7d">Last 7 days</option>
+      </select>
+    </div>
+
+    <!-- Loading skeleton -->
+    <div x-show="loading" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <template x-for="i in 9">
+        <div class="card p-4 space-y-3 animate-pulse">
+          <div class="h-4 bg-gray-200 dark:bg-gray-800 rounded w-3/4"></div>
+          <div class="h-3 bg-gray-200 dark:bg-gray-800 rounded w-full"></div>
+          <div class="h-3 bg-gray-200 dark:bg-gray-800 rounded w-5/6"></div>
+          <div class="h-3 bg-gray-200 dark:bg-gray-800 rounded w-1/2"></div>
+        </div>
+      </template>
+    </div>
+
+    <!-- No results -->
+    <div x-show="!loading && filtered.length === 0" class="text-center py-12 text-gray-400">
+      <svg class="h-12 w-12 mx-auto mb-3 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="1.5" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z"/></svg>
+      <p class="font-medium">No articles found</p>
+      <p class="text-sm mt-1">Try adjusting your search or filters</p>
+    </div>
+
+    <!-- Article grid -->
+    <div x-show="!loading && filtered.length > 0" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <template x-for="article in filtered" :key="article.id">
+        <div class="card overflow-hidden flex flex-col hover:shadow-md transition-shadow group cursor-pointer" @click="openModal(article)">
+          <!-- Image -->
+          <template x-if="article.image_url">
+            <img :src="article.image_url" :alt="article.title" class="h-40 w-full object-cover" @error="$el.style.display='none'" />
+          </template>
+
+          <div class="p-4 flex flex-col flex-1 gap-2">
+            <!-- Source + date -->
+            <div class="flex items-center justify-between gap-2">
+              <span class="badge bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300" x-text="article.source"></span>
+              <span class="text-xs text-gray-400" x-text="timeAgo(article.published_at)"></span>
+            </div>
+
+            <!-- Title -->
+            <h3 class="font-semibold text-sm leading-snug line-clamp-2"
+              :class="(showTranslated && translations.has(article.id)) || (showRewritten && rewrites.has(article.id)) ? 'rtl' : ''"
+              x-text="getTitle(article)"></h3>
+
+            <!-- Description -->
+            <p class="text-xs text-gray-500 dark:text-gray-400 line-clamp-3"
+              :class="(showTranslated && translations.has(article.id)) || (showRewritten && rewrites.has(article.id)) ? 'rtl' : ''"
+              x-text="getDesc(article)"></p>
+
+            <!-- Translation badge -->
+            <div class="flex items-center gap-1.5 mt-auto pt-1">
+              <template x-if="showTranslated && translations.has(article.id)">
+                <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-blue-500/10 text-blue-500 font-medium">🌐 translated</span>
+              </template>
+              <template x-if="showRewritten && rewrites.has(article.id)">
+                <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-purple-500/10 text-purple-500 font-medium">✨ rewritten</span>
+              </template>
+            </div>
+
+            <!-- Footer buttons -->
+            <div class="flex items-center gap-1 mt-1" @click.stop>
+              <a :href="article.url" target="_blank" rel="noopener"
+                class="text-xs text-blue-500 hover:underline flex items-center gap-0.5">
+                <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
+                Read
+              </a>
+              <button @click.stop="copyText(getTitle(article) + '\n' + getDesc(article))"
+                class="ml-auto text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 px-1.5 py-0.5 rounded hover:bg-gray-100 dark:hover:bg-gray-800">
+                Copy
+              </button>
+            </div>
+          </div>
+        </div>
+      </template>
+    </div>
+  </main>
+
+  <!-- ── Article Modal ────────────────────────────────────────────────────── -->
+  <div x-show="modalArticle" @click="modalArticle = null"
+    class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" x-cloak>
+    <div class="card max-w-2xl w-full max-h-[85vh] overflow-y-auto" @click.stop>
+      <template x-if="modalArticle">
+        <div class="p-6 space-y-4">
+          <div class="flex items-start justify-between gap-4">
+            <h2 class="font-bold text-lg leading-snug"
+              :class="(showTranslated && translations.has(modalArticle.id)) ? 'rtl' : ''"
+              x-text="getTitle(modalArticle)"></h2>
+            <button @click="modalArticle = null" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 shrink-0">
+              <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+          </div>
+          <template x-if="modalArticle.image_url">
+            <img :src="modalArticle.image_url" class="w-full rounded-lg object-cover max-h-60" @error="$el.style.display='none'" />
+          </template>
+          <p class="text-sm text-gray-600 dark:text-gray-300 leading-relaxed"
+            :class="(showTranslated && translations.has(modalArticle.id)) ? 'rtl' : ''"
+            x-text="getDesc(modalArticle)"></p>
+          <div class="flex items-center justify-between text-sm">
+            <span class="badge bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300" x-text="modalArticle.source"></span>
+            <span class="text-gray-400" x-text="timeAgo(modalArticle.published_at)"></span>
+          </div>
+          <a :href="modalArticle.url" target="_blank" rel="noopener" class="btn btn-primary w-full justify-center">
+            Read full article →
+          </a>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  <!-- ── Settings Panel ───────────────────────────────────────────────────── -->
+  <div x-show="settingsOpen" @click="settingsOpen = false"
+    class="fixed inset-0 z-50 flex items-start justify-end p-4 bg-black/40 backdrop-blur-sm" x-cloak>
+    <div class="card w-full max-w-md max-h-[90vh] overflow-y-auto" @click.stop>
+      <div class="p-5 space-y-5">
+        <div class="flex items-center justify-between">
+          <h2 class="font-bold text-base">Settings</h2>
+          <button @click="settingsOpen = false" class="text-gray-400 hover:text-gray-600">
+            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+          </button>
+        </div>
+
+        <div class="space-y-1">
+          <label class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Dashboard Name</label>
+          <input type="text" x-model="cfg.dashboardName" @change="saveCfg()" class="w-full" />
+        </div>
+        <div class="space-y-1">
+          <label class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Search Topic</label>
+          <input type="text" x-model="cfg.searchTopic" @change="saveCfg()" class="w-full" />
+        </div>
+        <div class="space-y-1">
+          <label class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Filter Keywords</label>
+          <input type="text" x-model="cfg.filterKeywords" @change="saveCfg()" class="w-full" />
+        </div>
+        <div class="space-y-1">
+          <label class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Translation Language</label>
+          <select x-model="cfg.translationTargetLanguage" @change="saveCfg()" class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-1.5 text-sm">
+            <option>Persian (Farsi)</option><option>Arabic</option><option>English</option>
+            <option>French</option><option>Spanish</option><option>German</option>
+            <option>Russian</option><option>Turkish</option><option>Urdu</option><option>Hindi</option>
+          </select>
+        </div>
+        <div class="space-y-1">
+          <label class="text-xs font-semibold text-gray-500 uppercase tracking-wide">AI Prompt</label>
+          <textarea x-model="cfg.aiCustomPrompt" @change="saveCfg()" rows="3"
+            class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 text-sm resize-none"></textarea>
+        </div>
+        <div class="space-y-1">
+          <label class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Twitter Hashtags</label>
+          <input type="text" x-model="cfg.twitterHashtags" @change="saveCfg()" placeholder="Iran, Tehran, IRGC" class="w-full" />
+        </div>
+        <div class="flex gap-2 pt-2">
+          <button @click="applyAndFetch(); settingsOpen = false" class="btn btn-primary flex-1 justify-center">Apply & Refresh</button>
+          <button @click="resetCfg()" class="btn btn-outline">Reset</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+document.addEventListener('alpine:init', () => {
+  Alpine.store('themeStore', {
+    dark: localStorage.getItem('theme') !== 'light',
+    toggle() {
+      this.dark = !this.dark;
+      localStorage.setItem('theme', this.dark ? 'dark' : 'light');
+      document.documentElement.classList.toggle('dark', this.dark);
+    }
+  });
+});
+
+function dashboard() {
+  return {
+    cfg: settings(),
+    articles: [],
+    meta: {},
+    loading: false,
+    searchQuery: '',
+    dateFilter: 'all',
+    settingsOpen: false,
+    modalArticle: null,
+    // Translation state
+    translations: new Map(),
+    showTranslated: false,
+    translating: false,
+    translateProgress: { done: 0, total: 0 },
+    // Rewrite state
+    rewrites: new Map(),
+    showRewritten: false,
+    rewriting: false,
+    rewriteProgress: { done: 0, total: 0 },
+
+    get filtered() {
+      let arts = this.articles;
+      if (this.searchQuery.trim()) {
+        const q = this.searchQuery.toLowerCase();
+        arts = arts.filter(a => (a.title + a.description + a.source).toLowerCase().includes(q));
+      }
+      if (this.dateFilter !== 'all') {
+        const now = Date.now();
+        const ranges = { today: 0, '24h': 86400000, '7d': 604800000 };
+        arts = arts.filter(a => {
+          const t = new Date(a.published_at).getTime();
+          if (isNaN(t)) return false;
+          if (this.dateFilter === 'today') {
+            const s = new Date(); s.setHours(0,0,0,0);
+            return t >= s.getTime();
+          }
+          return now - t <= ranges[this.dateFilter];
+        });
+      }
+      return arts;
+    },
+
+    init() {
+      document.documentElement.classList.toggle('dark', Alpine.store('themeStore').dark);
+      this.fetchNews();
+    },
+
+    async fetchNews() {
+      this.loading = true;
+      this.translations = new Map();
+      this.rewrites = new Map();
+      this.showTranslated = false;
+      this.showRewritten = false;
+      try {
+        const r = await fetch(`/api/news?topic=${encodeURIComponent(this.cfg.searchTopic)}&keywords=${encodeURIComponent(this.cfg.filterKeywords)}`);
+        const d = await r.json();
+        this.articles = d.articles || [];
+        this.meta = d.meta || {};
+      } catch (e) {
+        console.error('Fetch failed:', e);
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    refresh() { this.fetchNews(); },
+    saveCfg() { saveSettings(this.cfg); },
+    applyAndFetch() { saveSettings(this.cfg); this.fetchNews(); },
+    resetCfg() {
+      localStorage.removeItem('news-dashboard-settings');
+      this.cfg = settings();
+      this.fetchNews();
+    },
+
+    openModal(article) { this.modalArticle = article; },
+
+    getTitle(a) {
+      if (this.showRewritten && this.rewrites.has(a.id)) return this.rewrites.get(a.id).title;
+      if (this.showTranslated && this.translations.has(a.id)) return this.translations.get(a.id).title;
+      return a.title;
+    },
+    getDesc(a) {
+      if (this.showRewritten && this.rewrites.has(a.id)) return this.rewrites.get(a.id).description;
+      if (this.showTranslated && this.translations.has(a.id)) return this.translations.get(a.id).description;
+      return a.description;
+    },
+
+    // ── Translation ──────────────────────────────────────────────────────
+    async toggleTranslations() {
+      if (this.translations.size > 0) { this.showTranslated = !this.showTranslated; return; }
+      await this.translateAll();
+    },
+    async translateAll() {
+      const toTranslate = this.filtered.filter(a => !this.translations.has(a.id));
+      if (!toTranslate.length) { this.showTranslated = true; return; }
+      this.translating = true;
+      this.translateProgress = { done: 0, total: toTranslate.length };
+      this.showTranslated = true;
+      const code = getLangCode(this.cfg.translationTargetLanguage);
+      const BATCH = 5;
+      for (let i = 0; i < toTranslate.length; i += BATCH) {
+        const batch = toTranslate.slice(i, i + BATCH);
+        await Promise.all(batch.map(async (a) => {
+          try {
+            const [t, d] = await Promise.all([
+              translateText(a.title, code),
+              translateText(a.description, code),
+            ]);
+            this.translations.set(a.id, { title: t || a.title, description: d || a.description });
+            this.translations = new Map(this.translations);
+          } catch {}
+          this.translateProgress.done++;
+          this.translateProgress = { ...this.translateProgress };
+        }));
+      }
+      this.translating = false;
+    },
+
+    // ── AI Rewrite ───────────────────────────────────────────────────────
+    async toggleRewrites() {
+      if (this.rewrites.size > 0) { this.showRewritten = !this.showRewritten; return; }
+      await this.rewriteAll();
+    },
+    async rewriteAll() {
+      const toRewrite = this.filtered.filter(a => !this.rewrites.has(a.id));
+      if (!toRewrite.length) { this.showRewritten = true; return; }
+      this.rewriting = true;
+      this.rewriteProgress = { done: 0, total: toRewrite.length };
+      this.showRewritten = true;
+      const prompt = this.cfg.aiCustomPrompt;
+      const model = this.cfg.translationModel;
+      const BATCH = 5;
+      for (let i = 0; i < toRewrite.length; i += BATCH) {
+        const batch = toRewrite.slice(i, i + BATCH);
+        await Promise.all(batch.map(async (a) => {
+          try {
+            const r = await fetch('/api/rewrite', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ title: a.title, description: a.description, user_prompt: prompt, model }),
+            });
+            const d = await r.json();
+            if (!d.error) {
+              this.rewrites.set(a.id, d);
+              this.rewrites = new Map(this.rewrites);
+            }
+          } catch {}
+          this.rewriteProgress.done++;
+          this.rewriteProgress = { ...this.rewriteProgress };
+        }));
+        if (i + BATCH < toRewrite.length) await new Promise(r => setTimeout(r, 200));
+      }
+      this.rewriting = false;
+    },
+
+    copyText(text) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    },
+
+    timeAgo(dateStr) {
+      if (!dateStr) return '';
+      const d = new Date(dateStr);
+      if (isNaN(d)) return '';
+      const diff = Date.now() - d.getTime();
+      const mins = Math.floor(diff / 60000);
+      if (mins < 60) return mins + 'm ago';
+      const hrs = Math.floor(mins / 60);
+      if (hrs < 24) return hrs + 'h ago';
+      return Math.floor(hrs / 24) + 'd ago';
+    },
+  }
+}
+</script>
+{% endblock %}

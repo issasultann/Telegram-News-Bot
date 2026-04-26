@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en" x-data="theme()" :class="dark ? 'dark' : ''" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Iran News Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: { primary: '#3b82f6' }
+        }
+      }
+    }
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <style>
+    [x-cloak] { display: none !important; }
+    .card { @apply rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-sm; }
+    .btn { @apply inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all; }
+    .btn-outline { @apply border border-gray-200 dark:border-gray-700 bg-transparent hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300; }
+    .btn-primary { @apply bg-blue-500 text-white hover:bg-blue-600; }
+    .btn-active { @apply bg-blue-500 text-white border-blue-500; }
+    input[type=text], input[type=search] { @apply bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-1.5 text-sm text-gray-900 dark:text-gray-100 placeholder-gray-400 outline-none focus:ring-2 focus:ring-blue-500/40; }
+    .badge { @apply inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium; }
+    .progress-bar { transition: width 0.3s ease; }
+    .spinner { animation: spin 1s linear infinite; }
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .rtl { direction: rtl; text-align: right; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+  </style>
+  {% block head %}{% endblock %}
+</head>
+<body class="bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 min-h-screen antialiased">
+
+<script>
+  function theme() {
+    return {
+      dark: localStorage.getItem('theme') !== 'light',
+      toggle() {
+        this.dark = !this.dark;
+        localStorage.setItem('theme', this.dark ? 'dark' : 'light');
+      }
+    }
+  }
+
+  function settings() {
+    const DEFAULTS = {
+      dashboardName: 'Iran News Dashboard',
+      searchTopic: 'Iran',
+      filterKeywords: 'Iran, Iranian, Tehran, IRGC, Khamenei, Persian Gulf, nuclear',
+      translationTargetLanguage: 'Persian (Farsi)',
+      translationModel: 'llama-3.1-8b-instant',
+      aiCustomPrompt: 'Rewrite this news article in a clear, concise, and neutral tone. Keep the key facts but make it easier to read.',
+      twitterHashtags: 'Iran, Tehran, IRGC',
+    };
+    const stored = JSON.parse(localStorage.getItem('news-dashboard-settings') || '{}');
+    // Migrate old defaults
+    if (stored.translationTargetLanguage === 'English') stored.translationTargetLanguage = 'Persian (Farsi)';
+    if (stored.translationModel === 'llama-3.3-70b-versatile') stored.translationModel = 'llama-3.1-8b-instant';
+    if (!stored.aiCustomPrompt) stored.aiCustomPrompt = DEFAULTS.aiCustomPrompt;
+    return { ...DEFAULTS, ...stored };
+  }
+
+  function saveSettings(s) {
+    localStorage.setItem('news-dashboard-settings', JSON.stringify(s));
+  }
+
+  // ── Translation (browser-direct via Lingva) ────────────────────────────
+  const LINGVA = [
+    'https://lingva.ml',
+    'https://translate.plausibility.cloud',
+    'https://lingva.tiekoetter.com',
+    'https://lingva.pussthecat.org',
+  ];
+  const LANG_CODES = {
+    'persian (farsi)': 'fa', 'persian': 'fa', 'farsi': 'fa',
+    'arabic': 'ar', 'english': 'en', 'french': 'fr', 'spanish': 'es',
+    'german': 'de', 'russian': 'ru', 'chinese': 'zh', 'turkish': 'tr',
+    'urdu': 'ur', 'hindi': 'hi', 'hebrew': 'he', 'japanese': 'ja',
+    'korean': 'ko', 'italian': 'it', 'portuguese': 'pt',
+  };
+
+  function getLangCode(name) {
+    return LANG_CODES[name.toLowerCase().trim()] || 'fa';
+  }
+
+  async function translateText(text, targetCode) {
+    if (!text || !text.trim() || targetCode === 'en') return text;
+    const chunk = text.slice(0, 490);
+    for (const inst of LINGVA) {
+      try {
+        const r = await fetch(`${inst}/api/v1/en/${targetCode}/${encodeURIComponent(chunk)}`, { signal: AbortSignal.timeout(8000) });
+        if (r.ok) {
+          const d = await r.json();
+          if (d.translation && d.translation !== text) return d.translation;
+        }
+      } catch {}
+    }
+    // MyMemory fallback
+    try {
+      const r = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(chunk)}&langpair=en|${targetCode}`, { signal: AbortSignal.timeout(8000) });
+      const d = await r.json();
+      const t = d.responseData?.translatedText || '';
+      if (d.responseStatus == 200 && t && !(t === t.toUpperCase() && t.replace(/\s/g,'').length > 8)) return t;
+    } catch {}
+    return text;
+  }
+</script>
+
+{% block content %}{% endblock %}
+</body>
+</html>

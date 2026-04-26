@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.env
+_test_*.py
+_bing_debug.html
+_brave_*.html
+_test_quick.py
+*.egg-info/
+dist/
+build/
