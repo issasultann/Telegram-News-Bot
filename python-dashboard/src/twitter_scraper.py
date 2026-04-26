@@ -166,9 +166,11 @@ async def _fetch_brave(tag: str, max_count: int) -> list[dict]:
     clean = tag.strip().lstrip("#")
     seen: set[str] = set()
     tweets: list[dict] = []
-    for q in [f"site:x.com #{clean}", f"site:x.com {clean}"]:
+    for i, q in enumerate([f"site:x.com #{clean}", f"site:x.com {clean}"]):
         if len(tweets) >= max_count:
             break
+        if i > 0:
+            await asyncio.sleep(1.0)
         try:
             r = await _http.get("https://search.brave.com/search", params={"q": q, "source": "web"}, timeout=12)
             log.info("Brave [%s] q=%r status=%d", clean, q, r.status_code)
@@ -298,7 +300,7 @@ async def fetch_hashtags(hashtags: list[str], max_per_tag: int = 25) -> dict:
     all_results: list[tuple[str, list | Exception]] = []
     for i, tag in enumerate(tags):
         if i > 0:
-            await asyncio.sleep(0.3)
+            await asyncio.sleep(1.5)
         try:
             tw = await get_tweets_for_hashtag(tag, max_per_tag)
             all_results.append((tag, tw))

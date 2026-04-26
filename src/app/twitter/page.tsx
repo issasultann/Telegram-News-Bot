@@ -24,7 +24,6 @@ import {
   Loader2,
   MessageCircle,
 } from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
 
 interface TwitterAPIResponse {
   results: TweetSearchResponse[];

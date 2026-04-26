@@ -273,7 +273,6 @@ export default function Home() {
   if (!isLoaded) return null;
 
   const isNonEnglish = settings.translationTargetLanguage.toLowerCase() !== "english";
-  const hasAiPrompt = !!settings.aiCustomPrompt?.trim();
 
   return (
     <SettingsContext.Provider value={settings}>

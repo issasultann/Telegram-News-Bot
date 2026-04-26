@@ -5,7 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Article, API_SOURCES } from "@/lib/types";
-import { ExternalLink, Calendar, Languages, RotateCcw, Loader2, Sparkles, Copy, Check, Expand } from "lucide-react";
+import { ExternalLink, Calendar, Languages, RotateCcw, Loader2, Copy, Check, Expand } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { useSettingsContext } from "@/contexts/settings-context";
 import { TranslationEntry } from "@/app/page";
