@@ -6,6 +6,7 @@ export interface DashboardSettings {
   translationModel: string;
   aiCustomPrompt: string;
   twitterHashtags: string;
+  twitterBearerToken: string;
 }
 
 export const DEFAULT_SETTINGS: DashboardSettings = {
@@ -16,6 +17,7 @@ export const DEFAULT_SETTINGS: DashboardSettings = {
   translationModel: "llama-3.1-8b-instant",
   aiCustomPrompt: "Rewrite this news article in a clear, concise, and neutral tone. Keep the key facts but make it easier to read.",
   twitterHashtags: "Iran, Tehran, IRGC",
+  twitterBearerToken: "",
 };
 
 // Built-in system prompts — not exposed to users

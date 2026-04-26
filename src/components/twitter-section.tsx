@@ -12,6 +12,7 @@ import { RefreshCw, Hash, Plus, X, MessageCircle } from "lucide-react";
 interface TwitterSectionProps {
   initialHashtags: string;
   onHashtagsChange: (h: string) => void;
+  bearerToken?: string;
 }
 
 interface TwitterAPIResponse {
@@ -38,7 +39,7 @@ function TweetSkeleton() {
   );
 }
 
-export function TwitterSection({ initialHashtags, onHashtagsChange }: TwitterSectionProps) {
+export function TwitterSection({ initialHashtags, onHashtagsChange, bearerToken }: TwitterSectionProps) {
   const [hashtags, setHashtags] = useState<string[]>(
     initialHashtags
       .split(",")
@@ -52,7 +53,7 @@ export function TwitterSection({ initialHashtags, onHashtagsChange }: TwitterSec
 
   const swrKey =
     hashtags.length > 0
-      ? `/api/twitter?q=${encodeURIComponent(hashtags.join(","))}`
+      ? `/api/twitter?q=${encodeURIComponent(hashtags.join(","))}${bearerToken ? `&bearer_token=${encodeURIComponent(bearerToken)}` : ""}`
       : null;
 
   const { data, isLoading, error, mutate } = useSWR<TwitterAPIResponse>(

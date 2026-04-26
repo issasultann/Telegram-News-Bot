@@ -67,11 +67,12 @@ async def api_cache_clear():
 @app.get("/api/twitter")
 async def api_twitter(
     q: str = Query(default="Iran,Tehran,IRGC"),
+    bearer_token: str = Query(default=""),
 ):
     from src.twitter_scraper import fetch_hashtags
     hashtags = [h.strip() for h in q.split(",") if h.strip()]
     try:
-        data = await fetch_hashtags(hashtags)
+        data = await fetch_hashtags(hashtags, bearer_token=bearer_token.strip() or None)
         return JSONResponse(content=data)
     except Exception as e:
         return JSONResponse(content={"results": [], "error": str(e)}, status_code=500)

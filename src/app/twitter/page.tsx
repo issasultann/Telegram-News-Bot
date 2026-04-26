@@ -82,7 +82,7 @@ function TwitterPageContent() {
 
   const swrKey =
     hashtags.length > 0
-      ? `/api/twitter?q=${encodeURIComponent(hashtags.join(","))}`
+      ? `/api/twitter?q=${encodeURIComponent(hashtags.join(","))}${settings.twitterBearerToken ? `&bearer_token=${encodeURIComponent(settings.twitterBearerToken)}` : ""}`
       : null;
 
   const { data, isLoading, isValidating, error, mutate } = useSWR<TwitterAPIResponse>(

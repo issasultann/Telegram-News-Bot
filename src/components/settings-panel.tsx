@@ -163,12 +163,26 @@ export function SettingsPanel({
               </p>
             </div>
 
-            <div className="flex items-start gap-2 rounded-lg border bg-muted/40 p-3">
-              <p className={hintClass + " mt-0"}>
-                Twitter data is fetched via <strong>Nitter RSS</strong> (free, no account needed).
-                For the official Twitter API, add{" "}
-                <code className="rounded bg-muted px-1 font-mono text-[10px]">TWITTER_BEARER_TOKEN</code>{" "}
-                to <code className="rounded bg-muted px-1 font-mono text-[10px]">.env.local</code>.
+            <div>
+              <label className={labelClass}>Twitter API Bearer Token</label>
+              <Input
+                type="password"
+                value={draft.twitterBearerToken}
+                onChange={(e) => set("twitterBearerToken", e.target.value)}
+                placeholder="Enter your Twitter API v2 Bearer Token"
+              />
+              <p className={hintClass}>
+                <strong>Optional.</strong> Without this, tweets are scraped via search engines (free, no account needed).
+                To use the official Twitter API v2 for better results, paste your Bearer Token here.
+                Get one at{" "}
+                <a
+                  href="https://developer.x.com/en/portal/dashboard"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-primary underline"
+                >
+                  developer.x.com
+                </a>.
               </p>
             </div>
           </section>

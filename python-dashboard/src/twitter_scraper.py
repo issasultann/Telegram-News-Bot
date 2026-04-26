@@ -79,9 +79,9 @@ def _make_tweet(url: str, title: str, snippet: str, hashtag: str) -> dict | None
 
 
 # ── Strategy 0: Official Twitter API v2 ─────────────────────────────────────
-async def _fetch_official_api(tag: str, max_count: int) -> list[dict]:
-    """Use Twitter API v2 /tweets/search/recent if TWITTER_BEARER_TOKEN is set."""
-    bearer = os.getenv("TWITTER_BEARER_TOKEN", "").strip()
+async def _fetch_official_api(tag: str, max_count: int, bearer: str | None = None) -> list[dict]:
+    """Use Twitter API v2 /tweets/search/recent if bearer token is available."""
+    bearer = (bearer or os.getenv("TWITTER_BEARER_TOKEN", "")).strip()
     if not bearer:
         return []
     clean_tag = tag.strip().lstrip("#")
@@ -251,7 +251,7 @@ async def _fetch_syndication(tag: str, max_count: int) -> list[dict]:
 
 
 # ── Main entry point ────────────────────────────────────────────────────────
-async def get_tweets_for_hashtag(tag: str, max_count: int = 25) -> list[dict]:
+async def get_tweets_for_hashtag(tag: str, max_count: int = 25, bearer_token: str | None = None) -> list[dict]:
     clean = tag.strip().lstrip("#")
     cache_key = f"twitter:{clean}"
     cached = _scraper_cache.get(cache_key)
@@ -259,9 +259,9 @@ async def get_tweets_for_hashtag(tag: str, max_count: int = 25) -> list[dict]:
         return cached[0]
 
     # If official bearer token is configured, use it exclusively
-    bearer = os.getenv("TWITTER_BEARER_TOKEN", "").strip()
+    bearer = (bearer_token or os.getenv("TWITTER_BEARER_TOKEN", "")).strip()
     if bearer:
-        tweets = await _fetch_official_api(clean, max_count)
+        tweets = await _fetch_official_api(clean, max_count, bearer=bearer)
         if tweets:
             _scraper_cache[cache_key] = (tweets, time.time())
             return tweets
@@ -290,19 +290,19 @@ async def get_tweets_for_hashtag(tag: str, max_count: int = 25) -> list[dict]:
     return tweets
 
 
-async def fetch_hashtags(hashtags: list[str], max_per_tag: int = 25) -> dict:
+async def fetch_hashtags(hashtags: list[str], max_per_tag: int = 25, bearer_token: str | None = None) -> dict:
     tags = [h.strip().lstrip("#") for h in hashtags if h.strip()]
     if not tags:
         return {"results": [], "useOfficialAPI": False, "error": None}
 
-    using_api = bool(os.getenv("TWITTER_BEARER_TOKEN", "").strip())
+    using_api = bool((bearer_token or os.getenv("TWITTER_BEARER_TOKEN", "")).strip())
 
     all_results: list[tuple[str, list | Exception]] = []
     for i, tag in enumerate(tags):
         if i > 0:
             await asyncio.sleep(1.5)
         try:
-            tw = await get_tweets_for_hashtag(tag, max_per_tag)
+            tw = await get_tweets_for_hashtag(tag, max_per_tag, bearer_token=bearer_token)
             all_results.append((tag, tw))
         except Exception as e:
             all_results.append((tag, e))
