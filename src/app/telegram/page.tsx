@@ -44,12 +44,26 @@ import { formatDistanceToNow } from "date-fns";
 // Helpers
 // ─────────────────────────────────────────────────────────────────────
 
-function formatChatId(s: string): string {
-  const t = s.trim();
-  if (!t) return "";
-  if (t.startsWith("@") || /^-?\d+$/.test(t)) return t;
-  // Assume username
-  return `@${t}`;
+function formatChatId(raw: string): string {
+  let s = (raw || "").trim();
+  if (!s) return "";
+
+  // Strip Telegram URL prefixes
+  const urlMatch = s.match(
+    /^(?:https?:\/\/)?(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/(.+)$/i
+  );
+  if (urlMatch) {
+    s = urlMatch[1].split("/")[0].replace(/^@/, "");
+  }
+
+  // Numeric (positive or negative) — keep as-is
+  if (/^-?\d+$/.test(s)) return s;
+  // Already prefixed with @ — keep
+  if (s.startsWith("@")) return s;
+  // Private invite link fragment — pass through (will fail with chat-not-found)
+  if (s.startsWith("+")) return s;
+  // Anything else looks like a username — prefix
+  return `@${s}`;
 }
 
 function describeChat(chat: TelegramChat | undefined): string {
@@ -430,20 +444,33 @@ export default function TelegramPage() {
                 <strong>&quot;Post Messages&quot;</strong> permission. Without admin rights, the bot cannot post.
               </p>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Then enter your channel below. Public channel:{" "}
-                <code className="bg-muted px-1.5 py-0.5 rounded font-mono text-[11px]">@yourchannel</code>. Private channel: numeric ID like{" "}
-                <code className="bg-muted px-1.5 py-0.5 rounded font-mono text-[11px]">-1001234567890</code>{" "}
-                (forward any message from your channel to{" "}
-                <a
-                  href="https://t.me/userinfobot"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-primary underline"
-                >
-                  @userinfobot
-                </a>{" "}
-                to find it).
+                Then enter your channel below. We accept any of these formats:
               </p>
+              <ul className="text-xs text-muted-foreground leading-relaxed list-disc pl-5 space-y-0.5">
+                <li>
+                  Public channel username:{" "}
+                  <code className="bg-muted px-1.5 py-0.5 rounded font-mono text-[11px]">@yourchannel</code>{" "}
+                  or just <code className="bg-muted px-1.5 py-0.5 rounded font-mono text-[11px]">yourchannel</code>
+                </li>
+                <li>
+                  Channel URL:{" "}
+                  <code className="bg-muted px-1.5 py-0.5 rounded font-mono text-[11px]">https://t.me/yourchannel</code>
+                </li>
+                <li>
+                  Private channel numeric ID:{" "}
+                  <code className="bg-muted px-1.5 py-0.5 rounded font-mono text-[11px]">-1001234567890</code>{" "}
+                  (forward any message from your channel to{" "}
+                  <a
+                    href="https://t.me/userinfobot"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary underline"
+                  >
+                    @userinfobot
+                  </a>{" "}
+                  to find it)
+                </li>
+              </ul>
               <div className="flex flex-col sm:flex-row gap-2">
                 <div className="relative flex-1">
                   <Hash className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -451,7 +478,7 @@ export default function TelegramPage() {
                     value={chatId}
                     onChange={(e) => setChatId(e.target.value)}
                     onBlur={() => setChatId(formatChatId(chatId))}
-                    placeholder="@yourchannel  or  -1001234567890"
+                    placeholder="@yourchannel · -1001234567890 · t.me/yourchannel"
                     className="pl-9 font-mono text-xs"
                     autoComplete="off"
                     spellCheck={false}

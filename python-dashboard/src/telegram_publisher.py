@@ -180,18 +180,53 @@ async def send_photo(token: str, chat_id: str, photo_url: str, caption: str) -> 
 
 
 def _normalize_chat_id(chat_id: str) -> str:
-    """Allow user to enter @channelname, channelname, -100..., or numeric id."""
+    """Normalize the various ways users paste a chat/channel reference.
+
+    Handles:
+      - "@channelname"           -> "@channelname"
+      - "channelname"            -> "@channelname"
+      - "-1001234567890"         -> "-1001234567890"
+      - "1234567890"             -> "1234567890"
+      - "https://t.me/channel"   -> "@channel"
+      - "http://t.me/channel/42" -> "@channel"
+      - "t.me/channel"           -> "@channel"
+      - "telegram.me/channel"    -> "@channel"
+    Private invite links (t.me/+xxx or t.me/joinchat/xxx) cannot be used to post,
+    so we strip the prefix and return the raw fragment unchanged so the caller
+    sees a "chat not found" error from Telegram (which we humanize in the UI).
+    """
     s = (chat_id or "").strip()
     if not s:
         return s
+
+    # Strip URL prefixes
+    came_from_url = False
+    url_match = re.match(
+        r"^(?:https?://)?(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)/(.+)$",
+        s,
+        re.IGNORECASE,
+    )
+    if url_match:
+        s = url_match.group(1).strip()
+        # Remove trailing message id like "/123" or "/s/123"
+        s = s.split("/")[0].lstrip("@")
+        came_from_url = True
+
     # Numeric (positive or negative) — use as-is
     if re.fullmatch(r"-?\d+", s):
         return s
     # Already prefixed with @
     if s.startswith("@"):
         return s
+    # Private invite link fragment ("+abc..." or "joinchat") — pass through unchanged
+    # (Telegram will return a clear error since bots can't post to invite-only chats)
+    if s.startswith("+") or s.lower() == "joinchat":
+        return s
     # Looks like a public channel username — prefix with @
     if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,}", s):
+        return "@" + s
+    # If user pasted a URL, anything left at this point should still be treated as username
+    if came_from_url and re.fullmatch(r"[A-Za-z0-9_]+", s):
         return "@" + s
     return s
 
