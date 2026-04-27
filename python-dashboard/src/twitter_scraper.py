@@ -377,14 +377,15 @@ async def get_tweets_for_hashtag(tag: str, max_count: int = 25, bearer_token: st
 
     # Run all scraping strategies concurrently. Each may individually fail
     # (rate-limit, captcha, dead instance) but together they're resilient.
+    # Syndication is intentionally excluded for hashtag queries — it's a
+    # profile-timeline endpoint and returns junk metadata for non-usernames.
     results = await asyncio.gather(
         _fetch_brave(clean, max_count),
         _fetch_ddg(clean, max_count),
         _fetch_gnews_rss(clean, max_count),
-        _fetch_syndication(clean, max_count),
         return_exceptions=True,
     )
-    strategy_names = ("brave", "ddg", "gnews", "syndication")
+    strategy_names = ("brave", "ddg", "gnews")
     per_strategy: dict[str, int] = {}
     seen: set[str] = set()
     tweets: list[dict] = []
@@ -402,12 +403,11 @@ async def get_tweets_for_hashtag(tag: str, max_count: int = 25, bearer_token: st
                 tweets.append(tw)
 
     log.info(
-        "Scraping [%s] total=%d tweets (brave=%d ddg=%d gnews=%d syndication=%d)",
+        "Scraping [%s] total=%d tweets (brave=%d ddg=%d gnews=%d)",
         clean, len(tweets),
         per_strategy.get("brave", 0),
         per_strategy.get("ddg", 0),
         per_strategy.get("gnews", 0),
-        per_strategy.get("syndication", 0),
     )
     if tweets:
         _scraper_cache[cache_key] = (tweets, time.time())
