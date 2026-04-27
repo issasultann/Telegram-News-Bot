@@ -1,10 +1,11 @@
 """Twitter/X scraper — multi-strategy with optional official API.
 
 Strategy order:
-  0. Official Twitter API v2  (if TWITTER_BEARER_TOKEN env var is set)
-  1. Brave Search              (scrape search results for x.com links)
-  2. DuckDuckGo HTML search    (fallback, can be rate-limited)
-  3. Twitter syndication embed (public, no auth needed)
+  0. Official Twitter API v2     (if TWITTER_BEARER_TOKEN env var is set)
+  1. Brave Search                (scrape search results for x.com links)
+  2. DuckDuckGo HTML search      (fallback, can be rate-limited)
+  3. Google News RSS             (works reliably on datacenter IPs)
+  4. Twitter syndication profile (public, no auth — for known accounts)
 
 Set TWITTER_BEARER_TOKEN in your environment to enable the official API.
 When the official API is active, scraping strategies are skipped entirely."""
@@ -13,6 +14,7 @@ import hashlib
 import html as html_mod
 import logging
 import os
+import random
 import re
 import time
 import urllib.parse
@@ -25,16 +27,24 @@ log = logging.getLogger("twitter_scraper")
 _scraper_cache: dict[str, tuple[Any, float]] = {}
 CACHE_TTL = 300
 
+# Rotate user agents to evade simple per-UA rate limits
+_USER_AGENTS = [
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:131.0) Gecko/20100101 Firefox/131.0",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+]
+
+
+def _ua() -> str:
+    return random.choice(_USER_AGENTS)
+
+
 _http = httpx.AsyncClient(
     follow_redirects=True,
     timeout=15,
     limits=httpx.Limits(max_keepalive_connections=10, max_connections=40),
-    headers={
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-        ),
-    },
 )
 
 _JUNK = re.compile(
@@ -166,13 +176,20 @@ async def _fetch_brave(tag: str, max_count: int) -> list[dict]:
     clean = tag.strip().lstrip("#")
     seen: set[str] = set()
     tweets: list[dict] = []
-    for i, q in enumerate([f"site:x.com #{clean}", f"site:x.com {clean}"]):
+    # Less restrictive queries first — they aren't rate-limited as aggressively
+    queries = [f"#{clean} twitter", f"#{clean} x.com", f"site:x.com #{clean}"]
+    for i, q in enumerate(queries):
         if len(tweets) >= max_count:
             break
         if i > 0:
-            await asyncio.sleep(1.0)
+            await asyncio.sleep(random.uniform(0.6, 1.4))
         try:
-            r = await _http.get("https://search.brave.com/search", params={"q": q, "source": "web"}, timeout=12)
+            r = await _http.get(
+                "https://search.brave.com/search",
+                params={"q": q, "source": "web"},
+                headers={"User-Agent": _ua(), "Accept-Language": "en-US,en;q=0.9"},
+                timeout=12,
+            )
             log.info("Brave [%s] q=%r status=%d", clean, q, r.status_code)
             if r.status_code == 200:
                 _parse_brave(r.text, clean, seen, tweets, max_count)
@@ -206,13 +223,19 @@ async def _fetch_ddg(tag: str, max_count: int) -> list[dict]:
     clean = tag.strip().lstrip("#")
     seen: set[str] = set()
     tweets: list[dict] = []
-    for i, q in enumerate([f"site:x.com #{clean}", f"x.com {clean} latest"]):
+    queries = [f"#{clean} twitter", f"#{clean} x.com", f"x.com #{clean} latest"]
+    for i, q in enumerate(queries):
         if len(tweets) >= max_count:
             break
         if i > 0:
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(random.uniform(0.5, 1.2))
         try:
-            r = await _http.get("https://html.duckduckgo.com/html/", params={"q": q}, timeout=12)
+            r = await _http.get(
+                "https://html.duckduckgo.com/html/",
+                params={"q": q},
+                headers={"User-Agent": _ua(), "Accept-Language": "en-US,en;q=0.9"},
+                timeout=12,
+            )
             log.info("DDG [%s] q=%r status=%d", clean, q, r.status_code)
             if r.status_code == 200:
                 _parse_ddg(r.text, clean, seen, tweets, max_count)
@@ -221,13 +244,98 @@ async def _fetch_ddg(tag: str, max_count: int) -> list[dict]:
     return tweets
 
 
-# ── Strategy 3: Twitter syndication embed ────────────────────────────────────
+# ── Strategy 3: Google News RSS (very reliable on datacenter IPs) ───────────
+def _parse_gnews_rss(xml: str, hashtag: str, seen: set, tweets: list, mx: int):
+    items = re.findall(r"<item>(.*?)</item>", xml, re.DOTALL)
+    for raw in items:
+        if len(tweets) >= mx:
+            break
+        title_m = re.search(r"<title>(.*?)</title>", raw, re.DOTALL)
+        link_m = re.search(r"<link>(.*?)</link>", raw, re.DOTALL)
+        date_m = re.search(r"<pubDate>(.*?)</pubDate>", raw, re.DOTALL)
+        src_m = re.search(r"<source[^>]*>(.*?)</source>", raw, re.DOTALL)
+        if not title_m:
+            continue
+
+        title = html_mod.unescape(re.sub(r"<[^>]+>", "", title_m.group(1)).strip())
+        link = html_mod.unescape((link_m.group(1) if link_m else "").strip())
+        source = html_mod.unescape(re.sub(r"<[^>]+>", "", src_m.group(1)).strip()) if src_m else ""
+
+        # Strip the trailing " - source" suffix that Google News appends
+        text = re.sub(r"\s*-\s*[^-]+$", "", title).strip() if " - " in title else title
+        if len(text) < 15 or _JUNK.search(text):
+            continue
+
+        # Synthetic id from text
+        tid = hashlib.md5((text + link).encode()).hexdigest()[:16]
+        if tid in seen:
+            continue
+        seen.add(tid)
+
+        # If Google News links to twitter.com / x.com, surface that, else fall back to hashtag search
+        url = link if ("twitter.com" in link or "x.com" in link) else f"https://x.com/search?q=%23{hashtag}"
+        username = source or "X User"
+        username_clean = re.sub(r"[^A-Za-z0-9_]", "", username)[:15] or hashtag
+
+        tweets.append({
+            "id": tid,
+            "text": text[:500],
+            "createdAt": _parse_pubdate(date_m.group(1).strip()) if date_m else "",
+            "url": url,
+            "author": {
+                "name": source or "X User",
+                "username": username_clean,
+                "profileImageUrl": None,
+            },
+            "metrics": {"likes": 0, "retweets": 0, "replies": 0},
+        })
+
+
+def _parse_pubdate(s: str) -> str:
+    """Best-effort RFC822 -> ISO8601 conversion."""
+    try:
+        from email.utils import parsedate_to_datetime
+        return parsedate_to_datetime(s).isoformat()
+    except Exception:
+        return ""
+
+
+async def _fetch_gnews_rss(tag: str, max_count: int) -> list[dict]:
+    clean = tag.strip().lstrip("#")
+    seen: set[str] = set()
+    tweets: list[dict] = []
+    queries = [f"#{clean} twitter", f"#{clean} x.com", f"#{clean} site:twitter.com"]
+    for i, q in enumerate(queries):
+        if len(tweets) >= max_count:
+            break
+        if i > 0:
+            await asyncio.sleep(random.uniform(0.3, 0.8))
+        try:
+            r = await _http.get(
+                "https://news.google.com/rss/search",
+                params={"q": q, "hl": "en-US", "gl": "US", "ceid": "US:en"},
+                headers={"User-Agent": _ua()},
+                timeout=12,
+            )
+            log.info("GNews [%s] q=%r status=%d", clean, q, r.status_code)
+            if r.status_code == 200:
+                _parse_gnews_rss(r.text, clean, seen, tweets, max_count)
+        except Exception as exc:
+            log.debug("GNews [%s] error: %s", clean, exc)
+    return tweets
+
+
+# ── Strategy 4: Twitter syndication embed ────────────────────────────────────
 async def _fetch_syndication(tag: str, max_count: int) -> list[dict]:
     clean = tag.strip().lstrip("#")
     for domain in ("syndication.twitter.com", "syndication.x.com"):
         try:
             url = f"https://{domain}/srv/timeline-profile/screen-name/{clean}"
-            r = await _http.get(url, headers={"Referer": "https://platform.twitter.com/"}, timeout=10)
+            r = await _http.get(
+                url,
+                headers={"User-Agent": _ua(), "Referer": "https://platform.twitter.com/"},
+                timeout=10,
+            )
             log.info("Syndication [%s] %s status=%d", clean, domain, r.status_code)
             if r.status_code != 200 or len(r.text) < 200:
                 continue
@@ -267,24 +375,40 @@ async def get_tweets_for_hashtag(tag: str, max_count: int = 25, bearer_token: st
             return tweets
         log.warning("Official API returned 0 for [%s], falling through to scraping", clean)
 
-    # Run all scraping strategies concurrently
+    # Run all scraping strategies concurrently. Each may individually fail
+    # (rate-limit, captcha, dead instance) but together they're resilient.
     results = await asyncio.gather(
         _fetch_brave(clean, max_count),
         _fetch_ddg(clean, max_count),
+        _fetch_gnews_rss(clean, max_count),
         _fetch_syndication(clean, max_count),
         return_exceptions=True,
     )
+    strategy_names = ("brave", "ddg", "gnews", "syndication")
+    per_strategy: dict[str, int] = {}
     seen: set[str] = set()
     tweets: list[dict] = []
-    for batch in results:
-        if isinstance(batch, Exception) or not batch:
+    for name, batch in zip(strategy_names, results):
+        if isinstance(batch, Exception):
+            log.warning("Strategy %s [%s] raised: %s", name, clean, batch)
+            per_strategy[name] = 0
+            continue
+        per_strategy[name] = len(batch or [])
+        if not batch:
             continue
         for tw in batch:
             if tw["id"] not in seen and len(tweets) < max_count:
                 seen.add(tw["id"])
                 tweets.append(tw)
 
-    log.info("Scraping [%s] total=%d tweets", clean, len(tweets))
+    log.info(
+        "Scraping [%s] total=%d tweets (brave=%d ddg=%d gnews=%d syndication=%d)",
+        clean, len(tweets),
+        per_strategy.get("brave", 0),
+        per_strategy.get("ddg", 0),
+        per_strategy.get("gnews", 0),
+        per_strategy.get("syndication", 0),
+    )
     if tweets:
         _scraper_cache[cache_key] = (tweets, time.time())
     return tweets

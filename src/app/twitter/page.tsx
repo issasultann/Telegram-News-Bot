@@ -605,17 +605,42 @@ function TwitterPageContent() {
               </Button>
             </div>
           ) : filteredTweets.length === 0 ? (
-            <div className="rounded-xl border border-dashed p-10 text-center text-muted-foreground">
-              <MessageCircle className="h-10 w-10 mx-auto mb-3 opacity-20" />
-              <p className="text-sm font-medium">
-                {search ? `No tweets matching "${search}"` : `No tweets found for #${currentTag}`}
-              </p>
-              {search && (
+            search ? (
+              <div className="rounded-xl border border-dashed p-10 text-center text-muted-foreground">
+                <MessageCircle className="h-10 w-10 mx-auto mb-3 opacity-20" />
+                <p className="text-sm font-medium">No tweets matching &quot;{search}&quot;</p>
                 <Button variant="ghost" size="sm" className="mt-3" onClick={() => setSearch("")}>
                   Clear search
                 </Button>
-              )}
-            </div>
+              </div>
+            ) : (
+              <div className="rounded-xl border-2 border-dashed border-amber-300/40 dark:border-amber-700/30 bg-amber-50/30 dark:bg-amber-950/10 p-8 text-center">
+                <div className="h-14 w-14 mx-auto mb-4 rounded-full bg-amber-500/15 flex items-center justify-center">
+                  <MessageCircle className="h-7 w-7 text-amber-600 dark:text-amber-400" />
+                </div>
+                <p className="text-base font-semibold mb-1">No tweets found for #{currentTag}</p>
+                <p className="text-xs text-muted-foreground max-w-md mx-auto leading-relaxed mb-5">
+                  Public Twitter scrapers (Brave / DuckDuckGo) are rate-limiting our backend&apos;s datacenter IP.
+                  This is intermittent — try Refresh in a minute, or set up the official Twitter API for reliable results.
+                </p>
+                <div className="flex items-center gap-2 justify-center flex-wrap">
+                  <Button variant="default" size="sm" onClick={() => mutate()} className="gap-1.5">
+                    <RefreshCw className="h-3.5 w-3.5" /> Try Again
+                  </Button>
+                  <a
+                    href="https://developer.x.com/en/portal/products/free"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-md border bg-background hover:bg-muted/50 transition-colors"
+                  >
+                    Get Twitter Bearer Token →
+                  </a>
+                </div>
+                <p className="text-[10px] text-muted-foreground/70 mt-4">
+                  Then set <code className="bg-muted px-1 py-0.5 rounded font-mono">TWITTER_BEARER_TOKEN</code> on the Railway backend &amp; redeploy.
+                </p>
+              </div>
+            )
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredTweets.map((tweet) => {
