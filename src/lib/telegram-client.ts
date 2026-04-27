@@ -16,6 +16,22 @@ export interface TelegramSendResult {
   error?: string;
 }
 
+export interface TelegramChat {
+  id: number;
+  type: string;
+  title?: string;
+  username?: string;
+  first_name?: string;
+  member_count?: number;
+  description?: string;
+}
+
+export interface TelegramChatResult {
+  ok: boolean;
+  chat?: TelegramChat;
+  error?: string;
+}
+
 export interface TelegramBatchResult {
   ok: boolean;
   sent?: number;
@@ -36,6 +52,32 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
 export async function verifyBotToken(botToken: string): Promise<TelegramVerifyResult> {
   if (!botToken.trim()) return { ok: false, error: "bot token is empty" };
   return postJson<TelegramVerifyResult>("/api/telegram/me", { botToken });
+}
+
+export async function getChat(
+  botToken: string,
+  chatId: string
+): Promise<TelegramChatResult> {
+  if (!botToken.trim() || !chatId.trim()) {
+    return { ok: false, error: "bot token and chat id are required" };
+  }
+  return postJson<TelegramChatResult>("/api/telegram/get-chat", {
+    botToken,
+    chatId,
+  });
+}
+
+export async function sendTestMessage(
+  botToken: string,
+  chatId: string
+): Promise<TelegramSendResult> {
+  if (!botToken.trim() || !chatId.trim()) {
+    return { ok: false, error: "bot token and chat id are required" };
+  }
+  return postJson<TelegramSendResult>("/api/telegram/send-test", {
+    botToken,
+    chatId,
+  });
 }
 
 export async function sendArticleToTelegram(

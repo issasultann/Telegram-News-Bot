@@ -126,6 +126,35 @@ async def get_me(token: str) -> dict:
         return await _post(client, token.strip(), "getMe", {})
 
 
+async def get_chat(token: str, chat_id: str) -> dict:
+    """Verify the bot can access a chat/channel by calling /getChat.
+    Returns chat metadata: id, title, type, username, member_count (where available)."""
+    if not chat_id or not chat_id.strip():
+        raise TelegramError("chat id is empty")
+    cid = _normalize_chat_id(chat_id)
+    async with httpx.AsyncClient() as client:
+        chat = await _post(client, token.strip(), "getChat", {"chat_id": cid})
+        # Try to enrich with member count (channels only)
+        try:
+            count = await _post(client, token.strip(), "getChatMemberCount", {"chat_id": cid})
+            if isinstance(count, int):
+                chat["member_count"] = count
+        except TelegramError:
+            pass
+        return chat
+
+
+async def send_test_message(token: str, chat_id: str) -> dict:
+    """Send a friendly test message to confirm full setup works."""
+    text = (
+        "✅ <b>Iran News Dashboard — Connection Test</b>\n\n"
+        "Your bot is connected and can post here. "
+        "News articles and tweets you publish from the dashboard will appear in this channel.\n\n"
+        "<i>You can safely delete this message.</i>"
+    )
+    return await send_text(token, _normalize_chat_id(chat_id), text, disable_preview=True)
+
+
 async def send_text(token: str, chat_id: str, text: str, *, disable_preview: bool = False) -> dict:
     """Send a plain HTML-formatted text message."""
     payload: dict[str, Any] = {

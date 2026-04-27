@@ -26,6 +26,7 @@ import {
   Send,
 } from "lucide-react";
 import { sendBatchToTelegram } from "@/lib/telegram-client";
+import { appendTelegramHistory } from "@/lib/telegram-history";
 
 interface TwitterAPIResponse {
   results: TweetSearchResponse[];
@@ -235,6 +236,14 @@ function TwitterPageContent() {
       if (result.ok) {
         const sent = result.sent ?? 0;
         const failed = result.failed ?? 0;
+        appendTelegramHistory({
+          kind: "batch",
+          status: failed === 0 ? "sent" : "failed",
+          title: `Bulk publish: ${sent} tweets sent, ${failed} failed`,
+          source: "Twitter",
+          chatId: settings.telegramChatId,
+          detail: `${count} tweets attempted`,
+        });
         if (failed === 0) {
           setTgPublishState("done");
           setTgPublishMsg(`✓ Published ${sent} tweet${sent !== 1 ? "s" : ""} to Telegram`);
@@ -245,10 +254,27 @@ function TwitterPageContent() {
       } else {
         setTgPublishState("error");
         setTgPublishMsg(result.error || "Publish failed");
+        appendTelegramHistory({
+          kind: "batch",
+          status: "failed",
+          title: `Bulk publish failed`,
+          source: "Twitter",
+          chatId: settings.telegramChatId,
+          detail: result.error || "Publish failed",
+        });
       }
     } catch (e) {
       setTgPublishState("error");
-      setTgPublishMsg(e instanceof Error ? e.message : "Publish failed");
+      const msg = e instanceof Error ? e.message : "Publish failed";
+      setTgPublishMsg(msg);
+      appendTelegramHistory({
+        kind: "batch",
+        status: "failed",
+        title: `Bulk publish failed`,
+        source: "Twitter",
+        chatId: settings.telegramChatId,
+        detail: msg,
+      });
     } finally {
       setTimeout(() => { setTgPublishState("idle"); setTgPublishMsg(null); }, 5000);
     }
@@ -361,6 +387,25 @@ function TwitterPageContent() {
                   <RefreshCw className={`h-3.5 w-3.5 ${isValidating ? "animate-spin" : ""}`} />
                   <span className="hidden sm:inline">Refresh</span>
                 </Button>
+                <Link href="/telegram">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className={`gap-1.5 h-8 px-2 sm:px-3 ${
+                      settings.telegramBotToken && settings.telegramChatId
+                        ? "border-sky-500/40 text-sky-600 dark:text-sky-400 hover:bg-sky-500/10"
+                        : ""
+                    }`}
+                    title={
+                      settings.telegramBotToken && settings.telegramChatId
+                        ? `Telegram connected (${settings.telegramChatId})`
+                        : "Connect your Telegram channel"
+                    }
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Telegram</span>
+                  </Button>
+                </Link>
                 <ThemeToggle />
               </div>
             </div>

@@ -244,6 +244,47 @@ async def api_telegram_me(body: TelegramVerifyRequest):
         return JSONResponse(content={"ok": False, "error": str(e)}, status_code=500)
 
 
+class TelegramChatRequest(BaseModel):
+    botToken: str = ""
+    chatId: str = ""
+
+
+@app.post("/api/telegram/get-chat")
+async def api_telegram_get_chat(body: TelegramChatRequest):
+    """Verify the bot can access a chat/channel and return its metadata."""
+    from src.telegram_publisher import get_chat, TelegramError
+    if not body.botToken.strip() or not body.chatId.strip():
+        return JSONResponse(
+            content={"ok": False, "error": "botToken and chatId are required"},
+            status_code=400,
+        )
+    try:
+        chat = await get_chat(body.botToken, body.chatId)
+        return {"ok": True, "chat": chat}
+    except TelegramError as e:
+        return JSONResponse(content={"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        return JSONResponse(content={"ok": False, "error": str(e)}, status_code=500)
+
+
+@app.post("/api/telegram/send-test")
+async def api_telegram_send_test(body: TelegramChatRequest):
+    """Send a friendly test message to verify full setup."""
+    from src.telegram_publisher import send_test_message, TelegramError
+    if not body.botToken.strip() or not body.chatId.strip():
+        return JSONResponse(
+            content={"ok": False, "error": "botToken and chatId are required"},
+            status_code=400,
+        )
+    try:
+        result = await send_test_message(body.botToken, body.chatId)
+        return {"ok": True, "result": {"messageId": result.get("message_id")}}
+    except TelegramError as e:
+        return JSONResponse(content={"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        return JSONResponse(content={"ok": False, "error": str(e)}, status_code=500)
+
+
 @app.post("/api/telegram/send")
 async def api_telegram_send(body: TelegramSendRequest):
     """Publish a single article or tweet to a Telegram chat/channel."""

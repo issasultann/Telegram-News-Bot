@@ -221,12 +221,28 @@ export function SettingsPanel({
               </span>
             </p>
 
+            <a
+              href="/telegram"
+              className="block rounded-lg border-2 border-sky-500/40 bg-sky-500/5 hover:bg-sky-500/10 p-3 transition-colors group"
+            >
+              <div className="flex items-center gap-3">
+                <div className="h-9 w-9 rounded-lg bg-sky-500 text-white flex items-center justify-center shrink-0">
+                  <Send className="h-4 w-4" />
+                </div>
+                <div className="flex-1">
+                  <p className="text-sm font-semibold text-foreground">Open Telegram Setup Page →</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Full setup wizard, channel verification, test send, activity log
+                  </p>
+                </div>
+              </div>
+            </a>
+
             <div className="flex items-start gap-2 rounded-lg border bg-sky-500/5 border-sky-500/20 p-3">
               <Send className="h-4 w-4 text-sky-500 mt-0.5 shrink-0" />
               <div className="text-[11px] text-muted-foreground leading-relaxed space-y-1.5">
                 <p>
-                  <strong className="text-foreground">Publish news & tweets to your Telegram channel</strong> with
-                  one click. Each card on the dashboard will get a <strong>Send</strong> button.
+                  <strong className="text-foreground">Or configure here directly.</strong> Each card on the dashboard will get a <strong>Send</strong> button.
                 </p>
                 <p>
                   <strong>Quick setup (2 minutes):</strong>

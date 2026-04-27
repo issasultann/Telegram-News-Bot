@@ -9,6 +9,7 @@ import { ExternalLink, Calendar, Languages, RotateCcw, Loader2, Copy, Check, Exp
 import { formatDistanceToNow } from "date-fns";
 import { useSettingsContext } from "@/contexts/settings-context";
 import { sendArticleToTelegram } from "@/lib/telegram-client";
+import { appendTelegramHistory } from "@/lib/telegram-history";
 import { TranslationEntry } from "@/app/page";
 
 interface NewsCardProps {
@@ -134,15 +135,44 @@ export function NewsCard({ article, globalTranslation, globalRewrite, onExpand }
       );
       if (r.ok) {
         setTgState("sent");
+        appendTelegramHistory({
+          kind: "article",
+          status: "sent",
+          title: displayTitle.slice(0, 200),
+          source: article.source,
+          url: article.url,
+          chatId: settings.telegramChatId,
+          detail: r.result?.messageId ? `messageId ${r.result.messageId}` : undefined,
+        });
         setTimeout(() => setTgState("idle"), 2500);
       } else {
         setTgState("error");
-        setTgError((r.error || "Failed to send").slice(0, 140));
+        const msg = (r.error || "Failed to send").slice(0, 140);
+        setTgError(msg);
+        appendTelegramHistory({
+          kind: "article",
+          status: "failed",
+          title: displayTitle.slice(0, 200),
+          source: article.source,
+          url: article.url,
+          chatId: settings.telegramChatId,
+          detail: msg,
+        });
         setTimeout(() => { setTgState("idle"); setTgError(null); }, 4000);
       }
     } catch (e) {
       setTgState("error");
-      setTgError(e instanceof Error ? e.message.slice(0, 140) : "Failed to send");
+      const msg = e instanceof Error ? e.message.slice(0, 140) : "Failed to send";
+      setTgError(msg);
+      appendTelegramHistory({
+        kind: "article",
+        status: "failed",
+        title: displayTitle.slice(0, 200),
+        source: article.source,
+        url: article.url,
+        chatId: settings.telegramChatId,
+        detail: msg,
+      });
       setTimeout(() => { setTgState("idle"); setTgError(null); }, 4000);
     }
   };

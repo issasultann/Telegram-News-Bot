@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { ApiSource, Article } from "@/lib/types";
 import { translateArticle } from "@/lib/translate-client";
 import { sendBatchToTelegram } from "@/lib/telegram-client";
+import { appendTelegramHistory } from "@/lib/telegram-history";
 import { RefreshCw, Globe, Settings2, Languages, Loader2, Sparkles, Send } from "lucide-react";
 
 const XLogo = () => (
@@ -310,6 +311,14 @@ export default function Home() {
       if (result.ok) {
         const sent = result.sent ?? 0;
         const failed = result.failed ?? 0;
+        appendTelegramHistory({
+          kind: "batch",
+          status: failed === 0 ? "sent" : "failed",
+          title: `Bulk publish: ${sent} sent, ${failed} failed`,
+          source: "News",
+          chatId: settings.telegramChatId,
+          detail: `${count} articles attempted`,
+        });
         if (failed === 0) {
           setTgPublishState("done");
           setTgPublishMsg(`✓ Published ${sent} article${sent !== 1 ? "s" : ""} to Telegram`);
@@ -320,10 +329,27 @@ export default function Home() {
       } else {
         setTgPublishState("error");
         setTgPublishMsg(result.error || "Publish failed");
+        appendTelegramHistory({
+          kind: "batch",
+          status: "failed",
+          title: `Bulk publish failed`,
+          source: "News",
+          chatId: settings.telegramChatId,
+          detail: result.error || "Publish failed",
+        });
       }
     } catch (e) {
       setTgPublishState("error");
-      setTgPublishMsg(e instanceof Error ? e.message : "Publish failed");
+      const msg = e instanceof Error ? e.message : "Publish failed";
+      setTgPublishMsg(msg);
+      appendTelegramHistory({
+        kind: "batch",
+        status: "failed",
+        title: `Bulk publish failed`,
+        source: "News",
+        chatId: settings.telegramChatId,
+        detail: msg,
+      });
     } finally {
       setTimeout(() => { setTgPublishState("idle"); setTgPublishMsg(null); }, 5000);
     }
@@ -462,6 +488,25 @@ export default function Home() {
                   <Button variant="outline" size="sm" className="gap-1.5 h-8 px-2 sm:px-3">
                     <XLogo />
                     <span className="hidden sm:inline">X Feed</span>
+                  </Button>
+                </Link>
+                <Link href="/telegram">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className={`gap-1.5 h-8 px-2 sm:px-3 ${
+                      settings.telegramBotToken && settings.telegramChatId
+                        ? "border-sky-500/40 text-sky-600 dark:text-sky-400 hover:bg-sky-500/10"
+                        : ""
+                    }`}
+                    title={
+                      settings.telegramBotToken && settings.telegramChatId
+                        ? `Telegram connected (${settings.telegramChatId})`
+                        : "Connect your Telegram channel"
+                    }
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Telegram</span>
                   </Button>
                 </Link>
                 <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)} className="gap-1.5 h-8 px-2 sm:px-3">
