@@ -238,31 +238,68 @@ export function SettingsPanel({
               </div>
             </a>
 
-            <div className="flex items-start gap-2 rounded-lg border bg-sky-500/5 border-sky-500/20 p-3">
-              <Send className="h-4 w-4 text-sky-500 mt-0.5 shrink-0" />
-              <div className="text-[11px] text-muted-foreground leading-relaxed space-y-1.5">
-                <p>
-                  <strong className="text-foreground">Or configure here directly.</strong> Each card on the dashboard will get a <strong>Send</strong> button.
-                </p>
-                <p>
-                  <strong>Quick setup (2 minutes):</strong>
-                </p>
-                <ol className="list-decimal pl-4 space-y-0.5">
-                  <li>
-                    Open Telegram → message{" "}
-                    <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer" className="text-primary underline">@BotFather</a>{" "}
-                    → <code className="bg-muted px-1 rounded font-mono text-[10px]">/newbot</code> → copy the token below.
-                  </li>
-                  <li>Add your bot to your channel as an <strong>Administrator</strong> with &quot;Post Messages&quot; permission.</li>
-                  <li>
-                    Paste your channel username (e.g. <code className="bg-muted px-1 rounded font-mono text-[10px]">@mychannel</code>) or numeric chat ID below.
-                  </li>
-                </ol>
-              </div>
-            </div>
+            {/* Channels summary */}
+            {(() => {
+              const list = draft.telegramChannels || [];
+              const def = list.find((c) => c.id === draft.telegramDefaultChannelId) || list[0];
+              const verified = list.filter((c) => c.verified).length;
+              const hasToken = !!draft.telegramBotToken.trim();
+              return (
+                <div className="rounded-lg border bg-muted/30 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          hasToken && list.length > 0 && verified === list.length
+                            ? "bg-green-500"
+                            : hasToken
+                            ? "bg-amber-500"
+                            : "bg-muted-foreground/40"
+                        }`}
+                      />
+                      <p className="text-xs font-medium">
+                        {hasToken ? "Bot token saved" : "No bot token yet"}
+                      </p>
+                    </div>
+                    <span className="text-[10px] text-muted-foreground">
+                      {list.length} channel{list.length !== 1 ? "s" : ""}
+                      {list.length > 0 && ` · ${verified}/${list.length} verified`}
+                    </span>
+                  </div>
+                  {list.length > 0 ? (
+                    <ul className="space-y-1">
+                      {list.slice(0, 4).map((c) => (
+                        <li key={c.id} className="flex items-center gap-1.5 text-[11px]">
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                              c.verified ? "bg-green-500" : "bg-amber-500"
+                            }`}
+                          />
+                          <span className="truncate flex-1 font-mono text-muted-foreground">
+                            {c.label}
+                          </span>
+                          {c.id === def?.id && (
+                            <span className="text-[10px] text-amber-600 dark:text-amber-400">★ default</span>
+                          )}
+                        </li>
+                      ))}
+                      {list.length > 4 && (
+                        <li className="text-[10px] text-muted-foreground pl-3">
+                          + {list.length - 4} more...
+                        </li>
+                      )}
+                    </ul>
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground">
+                      No channels yet. Click <strong>Open Telegram Setup Page</strong> above to add some.
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
 
             <div>
-              <label className={labelClass}>Bot Token</label>
+              <label className={labelClass}>Bot Token (shared across all channels)</label>
               <Input
                 type="password"
                 value={draft.telegramBotToken}
@@ -274,27 +311,11 @@ export function SettingsPanel({
                 className="font-mono text-xs"
               />
               <p className={hintClass}>
-                Your Bot API token from <strong>@BotFather</strong>. Stored locally in your browser.
+                From <strong>@BotFather</strong> (<code className="bg-muted px-1 rounded font-mono text-[10px]">/newbot</code>). Stored locally in this browser only.
               </p>
             </div>
 
-            <div>
-              <label className={labelClass}>Channel / Chat ID</label>
-              <Input
-                value={draft.telegramChatId}
-                onChange={(e) => set("telegramChatId", e.target.value)}
-                placeholder="@yourchannel  or  -1001234567890"
-                className="font-mono text-xs"
-              />
-              <p className={hintClass}>
-                Public channel: <code className="bg-muted px-1 rounded font-mono text-[10px]">@channelname</code>.
-                Private channel: numeric ID starting with <code className="bg-muted px-1 rounded font-mono text-[10px]">-100</code>{" "}
-                (forward a message from the channel to{" "}
-                <a href="https://t.me/userinfobot" target="_blank" rel="noopener noreferrer" className="text-primary underline">@userinfobot</a> to find it).
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <Button
                 type="button"
                 variant="outline"
@@ -311,7 +332,7 @@ export function SettingsPanel({
                 ) : (
                   <>
                     <Send className="h-3.5 w-3.5" />
-                    Test Connection
+                    Verify Bot Token
                   </>
                 )}
               </Button>

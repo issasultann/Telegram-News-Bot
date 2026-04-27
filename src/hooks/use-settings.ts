@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { DashboardSettings, DEFAULT_SETTINGS } from "@/lib/settings";
+import { DashboardSettings, DEFAULT_SETTINGS, newChannelId } from "@/lib/settings";
 
 const STORAGE_KEY = "news-dashboard-settings";
 
@@ -27,7 +27,34 @@ export function useSettings() {
           if (!parsed.aiCustomPrompt?.trim()) {
             parsed.aiCustomPrompt = DEFAULT_SETTINGS.aiCustomPrompt;
           }
+          // Migrate: legacy telegramChatId -> telegramChannels[]
+          if (
+            (!Array.isArray(parsed.telegramChannels) || parsed.telegramChannels.length === 0) &&
+            typeof parsed.telegramChatId === "string" &&
+            parsed.telegramChatId.trim()
+          ) {
+            const id = newChannelId();
+            parsed.telegramChannels = [{
+              id,
+              chatId: parsed.telegramChatId.trim(),
+              label: parsed.telegramChatId.trim(),
+              verified: false,
+              verifiedAt: 0,
+              addedAt: Date.now(),
+            }];
+            parsed.telegramDefaultChannelId = id;
+          }
           const merged = { ...DEFAULT_SETTINGS, ...parsed };
+          // Always keep legacy chatId in sync with default channel for any unmigrated code paths
+          const channels = merged.telegramChannels || [];
+          if (channels.length > 0) {
+            const def = channels.find((c: { id: string }) => c.id === merged.telegramDefaultChannelId) || channels[0];
+            merged.telegramChatId = def.chatId;
+            merged.telegramDefaultChannelId = def.id;
+          } else {
+            merged.telegramChatId = "";
+            merged.telegramDefaultChannelId = "";
+          }
           setSettings(merged);
         }
       } catch {

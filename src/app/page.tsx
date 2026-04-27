@@ -19,6 +19,7 @@ import { ApiSource, Article } from "@/lib/types";
 import { translateArticle } from "@/lib/translate-client";
 import { sendBatchToTelegram } from "@/lib/telegram-client";
 import { appendTelegramHistory } from "@/lib/telegram-history";
+import { ChannelPicker } from "@/components/channel-picker";
 import { RefreshCw, Globe, Settings2, Languages, Loader2, Sparkles, Send } from "lucide-react";
 
 const XLogo = () => (
@@ -263,12 +264,19 @@ export default function Home() {
     }
   };
 
-  const handlePublishAllToTelegram = async () => {
+  const handlePublishAllToTelegram = async (channelIds: string[]) => {
     if (tgPublishState === "publishing") return;
 
-    if (!settings.telegramBotToken.trim() || !settings.telegramChatId.trim()) {
+    if (!settings.telegramBotToken.trim()) {
       setTgPublishState("error");
-      setTgPublishMsg("Telegram not configured. Open Settings → Telegram Publisher.");
+      setTgPublishMsg("Bot token missing. Open the Telegram page to set it up.");
+      setTimeout(() => { setTgPublishState("idle"); setTgPublishMsg(null); }, 4000);
+      return;
+    }
+    const channels = (settings.telegramChannels || []).filter((c) => channelIds.includes(c.id));
+    if (channels.length === 0) {
+      setTgPublishState("error");
+      setTgPublishMsg("Pick at least one channel to publish to.");
       setTimeout(() => { setTgPublishState("idle"); setTgPublishMsg(null); }, 4000);
       return;
     }
@@ -279,15 +287,16 @@ export default function Home() {
       return;
     }
 
-    // Confirm before publishing many articles
     const count = Math.min(filteredArticles.length, 30);
+    const totalMessages = count * channels.length;
+    const estSeconds = Math.ceil(totalMessages * 1.3);
     if (!window.confirm(
-      `Publish the top ${count} article${count !== 1 ? "s" : ""} to ${settings.telegramChatId}?` +
-      (count < filteredArticles.length ? `\n(Limited to 30 per batch to avoid rate limits.)` : "")
+      `Publish ${count} article${count !== 1 ? "s" : ""} to ${channels.length} channel${channels.length !== 1 ? "s" : ""}?\n` +
+      `Total: ${totalMessages} messages, ~${estSeconds} seconds.`
     )) return;
 
     setTgPublishState("publishing");
-    setTgPublishMsg(`Publishing ${count} articles…`);
+    setTgPublishMsg(`Publishing ${count} articles to ${channels.length} channel${channels.length !== 1 ? "s" : ""}…`);
 
     // Apply currently-displayed translations/rewrites
     const activeMap = showTranslated
@@ -301,58 +310,62 @@ export default function Home() {
       return { ...a, title: finalTitle, description: finalDesc };
     });
 
-    try {
-      const result = await sendBatchToTelegram(
-        settings.telegramBotToken,
-        settings.telegramChatId,
-        articlesToSend,
-        "article"
-      );
-      if (result.ok) {
-        const sent = result.sent ?? 0;
-        const failed = result.failed ?? 0;
-        appendTelegramHistory({
-          kind: "batch",
-          status: failed === 0 ? "sent" : "failed",
-          title: `Bulk publish: ${sent} sent, ${failed} failed`,
-          source: "News",
-          chatId: settings.telegramChatId,
-          detail: `${count} articles attempted`,
-        });
-        if (failed === 0) {
-          setTgPublishState("done");
-          setTgPublishMsg(`✓ Published ${sent} article${sent !== 1 ? "s" : ""} to Telegram`);
+    let totalSent = 0;
+    let totalFailed = 0;
+    for (const ch of channels) {
+      try {
+        const result = await sendBatchToTelegram(
+          settings.telegramBotToken,
+          ch.chatId,
+          articlesToSend,
+          "article"
+        );
+        if (result.ok) {
+          const sent = result.sent ?? 0;
+          const failed = result.failed ?? 0;
+          totalSent += sent;
+          totalFailed += failed;
+          appendTelegramHistory({
+            kind: "batch",
+            status: failed === 0 ? "sent" : "failed",
+            title: `${ch.label}: ${sent} sent, ${failed} failed`,
+            source: "News",
+            chatId: ch.chatId,
+            detail: `${count} articles attempted`,
+          });
         } else {
-          setTgPublishState("error");
-          setTgPublishMsg(`Sent ${sent}, failed ${failed}. Check the channel.`);
+          totalFailed += count;
+          appendTelegramHistory({
+            kind: "batch",
+            status: "failed",
+            title: `${ch.label}: bulk publish failed`,
+            source: "News",
+            chatId: ch.chatId,
+            detail: result.error || "Publish failed",
+          });
         }
-      } else {
-        setTgPublishState("error");
-        setTgPublishMsg(result.error || "Publish failed");
+      } catch (e) {
+        totalFailed += count;
+        const msg = e instanceof Error ? e.message : "Publish failed";
         appendTelegramHistory({
           kind: "batch",
           status: "failed",
-          title: `Bulk publish failed`,
+          title: `${ch.label}: bulk publish failed`,
           source: "News",
-          chatId: settings.telegramChatId,
-          detail: result.error || "Publish failed",
+          chatId: ch.chatId,
+          detail: msg,
         });
       }
-    } catch (e) {
-      setTgPublishState("error");
-      const msg = e instanceof Error ? e.message : "Publish failed";
-      setTgPublishMsg(msg);
-      appendTelegramHistory({
-        kind: "batch",
-        status: "failed",
-        title: `Bulk publish failed`,
-        source: "News",
-        chatId: settings.telegramChatId,
-        detail: msg,
-      });
-    } finally {
-      setTimeout(() => { setTgPublishState("idle"); setTgPublishMsg(null); }, 5000);
     }
+
+    if (totalFailed === 0) {
+      setTgPublishState("done");
+      setTgPublishMsg(`✓ Published ${totalSent} article${totalSent !== 1 ? "s" : ""} across ${channels.length} channel${channels.length !== 1 ? "s" : ""}`);
+    } else {
+      setTgPublishState("error");
+      setTgPublishMsg(`Sent ${totalSent}, failed ${totalFailed}. See activity log for details.`);
+    }
+    setTimeout(() => { setTgPublishState("idle"); setTgPublishMsg(null); }, 6000);
   };
 
   // Clear AI results when topic changes
@@ -441,38 +454,48 @@ export default function Home() {
                 </Button>
 
                 {/* Publish All to Telegram */}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handlePublishAllToTelegram}
-                  disabled={tgPublishState === "publishing" || isLoading}
-                  className={`gap-1.5 h-8 px-2 sm:px-3 ${
-                    tgPublishState === "done"
-                      ? "border-green-500/50 text-green-600 dark:text-green-400"
-                      : tgPublishState === "error"
-                      ? "border-red-500/50 text-red-600 dark:text-red-400"
-                      : settings.telegramBotToken && settings.telegramChatId
-                      ? "border-sky-500/50 text-sky-600 dark:text-sky-400 hover:bg-sky-500/10"
-                      : ""
-                  }`}
-                  title={
-                    tgPublishMsg ||
-                    (settings.telegramBotToken && settings.telegramChatId
-                      ? `Publish all visible articles to ${settings.telegramChatId}`
-                      : "Configure Telegram in Settings to enable")
+                <ChannelPicker
+                  channels={settings.telegramChannels || []}
+                  defaultChannelId={settings.telegramDefaultChannelId}
+                  onSend={handlePublishAllToTelegram}
+                  isSending={tgPublishState === "publishing"}
+                  alwaysShowPicker
+                  title={`Publish ${Math.min(filteredArticles.length, 30)} articles to...`}
+                  trigger={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      disabled={tgPublishState === "publishing" || isLoading}
+                      className={`gap-1.5 h-8 px-2 sm:px-3 ${
+                        tgPublishState === "done"
+                          ? "border-green-500/50 text-green-600 dark:text-green-400"
+                          : tgPublishState === "error"
+                          ? "border-red-500/50 text-red-600 dark:text-red-400"
+                          : (settings.telegramChannels?.length ?? 0) > 0 && settings.telegramBotToken
+                          ? "border-sky-500/50 text-sky-600 dark:text-sky-400 hover:bg-sky-500/10"
+                          : ""
+                      }`}
+                      title={
+                        tgPublishMsg ||
+                        ((settings.telegramChannels?.length ?? 0) > 0 && settings.telegramBotToken
+                          ? `Publish all visible articles (${settings.telegramChannels?.length ?? 0} channel${(settings.telegramChannels?.length ?? 0) > 1 ? "s" : ""})`
+                          : "Open Telegram page to set up channels")
+                      }
+                    >
+                      {tgPublishState === "publishing" ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Send className="h-3.5 w-3.5" />
+                      )}
+                      <span className="hidden sm:inline">
+                        {tgPublishState === "publishing" ? "Publishing..." :
+                         tgPublishState === "done" ? "Sent ✓" :
+                         "Publish"}
+                      </span>
+                    </Button>
                   }
-                >
-                  {tgPublishState === "publishing" ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Send className="h-3.5 w-3.5" />
-                  )}
-                  <span className="hidden sm:inline">
-                    {tgPublishState === "publishing" ? "Publishing..." :
-                     tgPublishState === "done" ? "Sent ✓" :
-                     "Publish"}
-                  </span>
-                </Button>
+                />
 
                 <Button
                   variant="outline"

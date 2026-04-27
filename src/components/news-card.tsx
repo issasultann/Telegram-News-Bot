@@ -10,6 +10,7 @@ import { formatDistanceToNow } from "date-fns";
 import { useSettingsContext } from "@/contexts/settings-context";
 import { sendArticleToTelegram } from "@/lib/telegram-client";
 import { appendTelegramHistory } from "@/lib/telegram-history";
+import { ChannelPicker } from "@/components/channel-picker";
 import { TranslationEntry } from "@/app/page";
 
 interface NewsCardProps {
@@ -112,67 +113,81 @@ export function NewsCard({ article, globalTranslation, globalRewrite, onExpand }
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleSendToTelegram = async () => {
-    if (!settings.telegramBotToken.trim() || !settings.telegramChatId.trim()) {
+  const handleSendToChannels = async (channelIds: string[]) => {
+    const channels = (settings.telegramChannels || []).filter((c) => channelIds.includes(c.id));
+    if (channels.length === 0) {
       setTgState("error");
-      setTgError("Telegram not configured. Open Settings → Telegram Publisher.");
+      setTgError("No channel selected. Open the Telegram page to add one.");
+      setTimeout(() => { setTgState("idle"); setTgError(null); }, 3500);
+      return;
+    }
+    if (!settings.telegramBotToken.trim()) {
+      setTgState("error");
+      setTgError("Bot token missing. Open the Telegram page to set it.");
       setTimeout(() => { setTgState("idle"); setTgError(null); }, 3500);
       return;
     }
     setTgState("sending");
     setTgError(null);
-    try {
-      // Send the currently-displayed version (translated/rewritten if active)
-      const payload: Article = {
-        ...article,
-        title: displayTitle,
-        description: displayDesc,
-      };
-      const r = await sendArticleToTelegram(
-        settings.telegramBotToken,
-        settings.telegramChatId,
-        payload
-      );
-      if (r.ok) {
-        setTgState("sent");
-        appendTelegramHistory({
-          kind: "article",
-          status: "sent",
-          title: displayTitle.slice(0, 200),
-          source: article.source,
-          url: article.url,
-          chatId: settings.telegramChatId,
-          detail: r.result?.messageId ? `messageId ${r.result.messageId}` : undefined,
-        });
-        setTimeout(() => setTgState("idle"), 2500);
-      } else {
-        setTgState("error");
-        const msg = (r.error || "Failed to send").slice(0, 140);
-        setTgError(msg);
+    const payload: Article = {
+      ...article,
+      title: displayTitle,
+      description: displayDesc,
+    };
+    let okCount = 0;
+    let failCount = 0;
+    let lastError: string | null = null;
+    for (const ch of channels) {
+      try {
+        const r = await sendArticleToTelegram(settings.telegramBotToken, ch.chatId, payload);
+        if (r.ok) {
+          okCount += 1;
+          appendTelegramHistory({
+            kind: "article",
+            status: "sent",
+            title: displayTitle.slice(0, 200),
+            source: article.source,
+            url: article.url,
+            chatId: ch.chatId,
+            detail: r.result?.messageId ? `${ch.label} · messageId ${r.result.messageId}` : ch.label,
+          });
+        } else {
+          failCount += 1;
+          lastError = (r.error || "Failed to send").slice(0, 140);
+          appendTelegramHistory({
+            kind: "article",
+            status: "failed",
+            title: displayTitle.slice(0, 200),
+            source: article.source,
+            url: article.url,
+            chatId: ch.chatId,
+            detail: `${ch.label}: ${lastError}`,
+          });
+        }
+      } catch (e) {
+        failCount += 1;
+        lastError = e instanceof Error ? e.message.slice(0, 140) : "Failed to send";
         appendTelegramHistory({
           kind: "article",
           status: "failed",
           title: displayTitle.slice(0, 200),
           source: article.source,
           url: article.url,
-          chatId: settings.telegramChatId,
-          detail: msg,
+          chatId: ch.chatId,
+          detail: `${ch.label}: ${lastError}`,
         });
-        setTimeout(() => { setTgState("idle"); setTgError(null); }, 4000);
       }
-    } catch (e) {
+    }
+    if (failCount === 0) {
+      setTgState("sent");
+      setTimeout(() => setTgState("idle"), 2500);
+    } else {
       setTgState("error");
-      const msg = e instanceof Error ? e.message.slice(0, 140) : "Failed to send";
-      setTgError(msg);
-      appendTelegramHistory({
-        kind: "article",
-        status: "failed",
-        title: displayTitle.slice(0, 200),
-        source: article.source,
-        url: article.url,
-        chatId: settings.telegramChatId,
-        detail: msg,
-      });
+      setTgError(
+        okCount > 0
+          ? `Sent to ${okCount}/${channels.length}. ${lastError ?? ""}`.slice(0, 140)
+          : lastError || "Failed to send"
+      );
       setTimeout(() => { setTgState("idle"); setTgError(null); }, 4000);
     }
   };
@@ -317,33 +332,42 @@ export function NewsCard({ article, globalTranslation, globalRewrite, onExpand }
               {copied ? <Check className="h-3 w-3 text-green-500" /> : <Copy className="h-3 w-3" />}
             </button>
             {/* Send to Telegram */}
-            <button
-              onClick={handleSendToTelegram}
-              disabled={tgState === "sending"}
-              className={`h-6 w-6 flex items-center justify-center rounded transition-colors ${
-                tgState === "sent"
-                  ? "text-green-500 bg-green-500/10"
-                  : tgState === "error"
-                  ? "text-red-500 bg-red-500/10"
-                  : settings.telegramBotToken && settings.telegramChatId
-                  ? "text-sky-500 hover:text-sky-600 hover:bg-sky-500/10"
-                  : "text-muted-foreground/60 hover:text-sky-500 hover:bg-muted"
-              }`}
-              title={
-                tgError ||
-                (settings.telegramBotToken && settings.telegramChatId
-                  ? `Send to Telegram (${settings.telegramChatId})`
-                  : "Send to Telegram (configure in Settings)")
+            <ChannelPicker
+              channels={settings.telegramChannels || []}
+              defaultChannelId={settings.telegramDefaultChannelId}
+              onSend={handleSendToChannels}
+              isSending={tgState === "sending"}
+              title="Send article to..."
+              trigger={
+                <button
+                  type="button"
+                  disabled={tgState === "sending"}
+                  className={`h-6 w-6 flex items-center justify-center rounded transition-colors ${
+                    tgState === "sent"
+                      ? "text-green-500 bg-green-500/10"
+                      : tgState === "error"
+                      ? "text-red-500 bg-red-500/10"
+                      : (settings.telegramChannels?.length ?? 0) > 0 && settings.telegramBotToken
+                      ? "text-sky-500 hover:text-sky-600 hover:bg-sky-500/10"
+                      : "text-muted-foreground/60 hover:text-sky-500 hover:bg-muted"
+                  }`}
+                  title={
+                    tgError ||
+                    ((settings.telegramChannels?.length ?? 0) > 0 && settings.telegramBotToken
+                      ? `Send to Telegram (${settings.telegramChannels?.length ?? 0} channel${(settings.telegramChannels?.length ?? 0) > 1 ? "s" : ""})`
+                      : "Send to Telegram (open Telegram page to set up)")
+                  }
+                >
+                  {tgState === "sending" ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : tgState === "sent" ? (
+                    <Check className="h-3 w-3" />
+                  ) : (
+                    <Send className="h-3 w-3" />
+                  )}
+                </button>
               }
-            >
-              {tgState === "sending" ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : tgState === "sent" ? (
-                <Check className="h-3 w-3" />
-              ) : (
-                <Send className="h-3 w-3" />
-              )}
-            </button>
+            />
             {/* Expand */}
             <button
               onClick={() => onExpand?.(article)}

@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useSettings } from "@/hooks/use-settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { ThemeToggle } from "@/components/theme-toggle";
 import {
   ArrowLeft,
@@ -15,7 +14,6 @@ import {
   CheckCircle2,
   XCircle,
   Loader2,
-  AlertTriangle,
   Trash2,
   ExternalLink,
   Eye,
@@ -24,7 +22,11 @@ import {
   Newspaper,
   MessageCircle,
   History,
-  Save,
+  Star,
+  StarOff,
+  Plus,
+  Pencil,
+  RefreshCw,
 } from "lucide-react";
 import {
   verifyBotToken,
@@ -38,6 +40,7 @@ import {
   clearTelegramHistory,
   TelegramHistoryEntry,
 } from "@/lib/telegram-history";
+import { TelegramChannel, newChannelId } from "@/lib/settings";
 import { formatDistanceToNow } from "date-fns";
 
 // ─────────────────────────────────────────────────────────────────────
@@ -47,7 +50,6 @@ import { formatDistanceToNow } from "date-fns";
 function formatChatId(raw: string): string {
   let s = (raw || "").trim();
   if (!s) return "";
-
   // Strip Telegram URL prefixes
   const urlMatch = s.match(
     /^(?:https?:\/\/)?(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/(.+)$/i
@@ -55,37 +57,25 @@ function formatChatId(raw: string): string {
   if (urlMatch) {
     s = urlMatch[1].split("/")[0].replace(/^@/, "");
   }
-
-  // Numeric (positive or negative) — keep as-is
   if (/^-?\d+$/.test(s)) return s;
-  // Already prefixed with @ — keep
   if (s.startsWith("@")) return s;
-  // Private invite link fragment — pass through (will fail with chat-not-found)
   if (s.startsWith("+")) return s;
-  // Anything else looks like a username — prefix
   return `@${s}`;
 }
 
-function describeChat(chat: TelegramChat | undefined): string {
-  if (!chat) return "";
-  const title = chat.title || chat.username || chat.first_name || "Unknown";
-  const type = chat.type ? ` · ${chat.type}` : "";
-  const count = chat.member_count !== undefined
-    ? ` · ${chat.member_count.toLocaleString()} members`
-    : "";
-  return `${title}${type}${count}`;
-}
-
 function humanError(err: string): string {
-  const e = err.toLowerCase();
+  const e = (err || "").toLowerCase();
   if (e.includes("unauthorized") || e.includes("invalid bot token")) {
     return "Invalid bot token. Open @BotFather and use /token to copy the correct one.";
   }
   if (e.includes("chat not found")) {
-    return "Channel not found. Make sure: (1) the bot is added as administrator, (2) the chat ID is correct (e.g. @yourchannel or -1001234567890).";
+    return "Channel not found. Make sure (1) the bot is added as administrator, (2) the chat ID is correct (e.g. @channel or -1001234567890).";
   }
   if (e.includes("not enough rights") || e.includes("forbidden")) {
     return "Bot doesn't have permission. Make the bot an administrator with 'Post Messages' permission in your channel.";
+  }
+  if (e.includes("too many requests")) {
+    return "Telegram rate limit hit. Wait 30-60 seconds and try again.";
   }
   if (e.includes("network")) {
     return "Network error reaching Telegram. Try again in a few seconds.";
@@ -100,43 +90,44 @@ function humanError(err: string): string {
 export default function TelegramPage() {
   const { settings, saveSettings, isLoaded } = useSettings();
 
-  // Local form state — separate from saved settings so user can edit then Save
+  // ── Bot token state ─────────────────────────────────────────────
   const [botToken, setBotToken] = useState("");
-  const [chatId, setChatId] = useState("");
   const [showToken, setShowToken] = useState(false);
-
-  // Verification state
   const [botCheck, setBotCheck] = useState<{
     state: "idle" | "checking" | "ok" | "error";
     bot?: { username?: string; first_name?: string; id: number };
     error?: string;
   }>({ state: "idle" });
 
-  const [chatCheck, setChatCheck] = useState<{
+  // ── New channel form state ──────────────────────────────────────
+  const [newLabel, setNewLabel] = useState("");
+  const [newChatId, setNewChatId] = useState("");
+  const [addCheck, setAddCheck] = useState<{
     state: "idle" | "checking" | "ok" | "error";
     chat?: TelegramChat;
     error?: string;
   }>({ state: "idle" });
+  const [addingNow, setAddingNow] = useState(false);
 
-  const [testSendState, setTestSendState] = useState<{
-    state: "idle" | "sending" | "ok" | "error";
-    message?: string;
-  }>({ state: "idle" });
+  // ── Per-channel transient state (verifying, sending test, removing) ──
+  const [channelOps, setChannelOps] = useState<Record<string, "verifying" | "testing" | null>>({});
+  const [channelMsg, setChannelMsg] = useState<Record<string, { type: "ok" | "err"; text: string } | null>>({});
 
-  const [savedNotice, setSavedNotice] = useState(false);
-
-  // Activity log
+  // ── Activity log ────────────────────────────────────────────────
   const [history, setHistory] = useState<TelegramHistoryEntry[]>([]);
 
-  // Load settings into form once
+  // ── Edit-label state ────────────────────────────────────────────
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editLabel, setEditLabel] = useState("");
+
+  // ── Load settings into local form once ──────────────────────────
   useEffect(() => {
     if (isLoaded) {
       setBotToken(settings.telegramBotToken);
-      setChatId(settings.telegramChatId);
     }
-  }, [isLoaded, settings.telegramBotToken, settings.telegramChatId]);
+  }, [isLoaded, settings.telegramBotToken]);
 
-  // Load history + listen for updates
+  // ── Load history + listen for updates ───────────────────────────
   useEffect(() => {
     setHistory(loadTelegramHistory());
     const handler = () => setHistory(loadTelegramHistory());
@@ -148,7 +139,7 @@ export default function TelegramPage() {
     };
   }, []);
 
-  // Auto-verify bot token after typing stops (1s debounce)
+  // ── Auto-verify bot token (debounced) ──────────────────────────
   useEffect(() => {
     if (!botToken.trim()) {
       setBotCheck({ state: "idle" });
@@ -160,6 +151,10 @@ export default function TelegramPage() {
         const r = await verifyBotToken(botToken);
         if (r.ok && r.bot) {
           setBotCheck({ state: "ok", bot: r.bot });
+          // Auto-save token if it changed and verifies
+          if (botToken.trim() !== settings.telegramBotToken.trim()) {
+            saveSettings({ ...settings, telegramBotToken: botToken.trim() });
+          }
         } else {
           setBotCheck({ state: "error", error: humanError(r.error || "Verification failed") });
         }
@@ -171,86 +166,220 @@ export default function TelegramPage() {
       }
     }, 800);
     return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [botToken]);
 
-  // Auto-verify chat once both are present + bot is OK (1s debounce)
+  // ── Auto-verify the new-channel form (debounced) ──────────────
   useEffect(() => {
-    if (botCheck.state !== "ok" || !chatId.trim()) {
-      setChatCheck({ state: "idle" });
+    if (botCheck.state !== "ok" || !newChatId.trim()) {
+      setAddCheck({ state: "idle" });
       return;
     }
     const t = setTimeout(async () => {
-      setChatCheck({ state: "checking" });
+      setAddCheck({ state: "checking" });
       try {
-        const r = await getChat(botToken, chatId);
+        const r = await getChat(botToken, newChatId);
         if (r.ok && r.chat) {
-          setChatCheck({ state: "ok", chat: r.chat });
+          setAddCheck({ state: "ok", chat: r.chat });
         } else {
-          setChatCheck({ state: "error", error: humanError(r.error || "Chat verification failed") });
+          setAddCheck({ state: "error", error: humanError(r.error || "Verification failed") });
         }
       } catch (e) {
-        setChatCheck({
+        setAddCheck({
           state: "error",
-          error: humanError(e instanceof Error ? e.message : "Chat verification failed"),
+          error: humanError(e instanceof Error ? e.message : "Verification failed"),
         });
       }
     }, 800);
     return () => clearTimeout(t);
-  }, [botToken, chatId, botCheck.state]);
+  }, [newChatId, botToken, botCheck.state]);
 
-  const handleSave = useCallback(() => {
-    saveSettings({
-      ...settings,
-      telegramBotToken: botToken.trim(),
-      telegramChatId: chatId.trim(),
-    });
-    setSavedNotice(true);
-    setTimeout(() => setSavedNotice(false), 2000);
-  }, [saveSettings, settings, botToken, chatId]);
+  // ─────────────────────────────────────────────────────────────────
+  // Channel management
+  // ─────────────────────────────────────────────────────────────────
 
-  const handleSendTest = useCallback(async () => {
-    if (!botToken.trim() || !chatId.trim()) {
-      setTestSendState({ state: "error", message: "Enter a bot token and chat ID first." });
-      setTimeout(() => setTestSendState({ state: "idle" }), 3000);
-      return;
-    }
-    setTestSendState({ state: "sending" });
-    try {
-      const r = await sendTestMessage(botToken, chatId);
-      if (r.ok) {
-        setTestSendState({ state: "ok", message: "Test message sent! Check your channel." });
-        appendTelegramHistory({
-          kind: "test",
-          status: "sent",
-          title: "Connection test message",
-          chatId,
-          detail: r.result?.messageId ? `messageId ${r.result.messageId}` : undefined,
-        });
-      } else {
-        const msg = humanError(r.error || "Failed to send test");
-        setTestSendState({ state: "error", message: msg });
+  const channels = settings.telegramChannels || [];
+  const defaultId = settings.telegramDefaultChannelId;
+
+  const persistChannels = useCallback(
+    (next: TelegramChannel[], nextDefault?: string) => {
+      const newDefault =
+        nextDefault !== undefined
+          ? nextDefault
+          : (next.find((c) => c.id === defaultId)?.id || next[0]?.id || "");
+      const def = next.find((c) => c.id === newDefault);
+      saveSettings({
+        ...settings,
+        telegramChannels: next,
+        telegramDefaultChannelId: newDefault,
+        telegramChatId: def?.chatId || "", // keep legacy in sync
+      });
+    },
+    [saveSettings, settings, defaultId]
+  );
+
+  const handleAddChannel = useCallback(() => {
+    if (addCheck.state !== "ok" || !addCheck.chat) return;
+    setAddingNow(true);
+    const chat = addCheck.chat;
+    const normalizedChatId = formatChatId(newChatId);
+    const id = newChannelId();
+    const label = newLabel.trim() || chat.title || chat.username || normalizedChatId;
+    const ch: TelegramChannel = {
+      id,
+      chatId: normalizedChatId,
+      label,
+      title: chat.title,
+      chatType: chat.type,
+      memberCount: chat.member_count,
+      verified: true,
+      verifiedAt: Date.now(),
+      addedAt: Date.now(),
+    };
+    const newChannels = [...channels, ch];
+    // Make this default if it's the first channel
+    const newDefaultId = channels.length === 0 ? id : defaultId;
+    persistChannels(newChannels, newDefaultId);
+    // Reset form
+    setNewLabel("");
+    setNewChatId("");
+    setAddCheck({ state: "idle" });
+    setTimeout(() => setAddingNow(false), 400);
+  }, [addCheck, newChatId, newLabel, channels, defaultId, persistChannels]);
+
+  const handleRemoveChannel = useCallback(
+    (id: string) => {
+      const ch = channels.find((c) => c.id === id);
+      if (!ch) return;
+      if (!window.confirm(`Remove channel "${ch.label}"? You can re-add it later.`)) return;
+      persistChannels(channels.filter((c) => c.id !== id));
+    },
+    [channels, persistChannels]
+  );
+
+  const handleSetDefault = useCallback(
+    (id: string) => {
+      persistChannels(channels, id);
+    },
+    [channels, persistChannels]
+  );
+
+  const handleVerifyChannel = useCallback(
+    async (id: string) => {
+      const ch = channels.find((c) => c.id === id);
+      if (!ch) return;
+      if (!botToken.trim()) {
+        setChannelMsg((m) => ({ ...m, [id]: { type: "err", text: "Bot token missing." } }));
+        return;
+      }
+      setChannelOps((s) => ({ ...s, [id]: "verifying" }));
+      setChannelMsg((m) => ({ ...m, [id]: null }));
+      try {
+        const r = await getChat(botToken, ch.chatId);
+        if (r.ok && r.chat) {
+          const updated: TelegramChannel = {
+            ...ch,
+            verified: true,
+            verifiedAt: Date.now(),
+            title: r.chat.title || ch.title,
+            chatType: r.chat.type || ch.chatType,
+            memberCount: r.chat.member_count ?? ch.memberCount,
+          };
+          persistChannels(channels.map((c) => (c.id === id ? updated : c)));
+          setChannelMsg((m) => ({ ...m, [id]: { type: "ok", text: "Verified" } }));
+        } else {
+          const updated = { ...ch, verified: false, verifiedAt: Date.now() };
+          persistChannels(channels.map((c) => (c.id === id ? updated : c)));
+          setChannelMsg((m) => ({
+            ...m,
+            [id]: { type: "err", text: humanError(r.error || "Verification failed") },
+          }));
+        }
+      } catch (e) {
+        setChannelMsg((m) => ({
+          ...m,
+          [id]: {
+            type: "err",
+            text: humanError(e instanceof Error ? e.message : "Verification failed"),
+          },
+        }));
+      } finally {
+        setChannelOps((s) => ({ ...s, [id]: null }));
+        setTimeout(() => setChannelMsg((m) => ({ ...m, [id]: null })), 5000);
+      }
+    },
+    [botToken, channels, persistChannels]
+  );
+
+  const handleTestSend = useCallback(
+    async (id: string) => {
+      const ch = channels.find((c) => c.id === id);
+      if (!ch) return;
+      if (!botToken.trim()) {
+        setChannelMsg((m) => ({ ...m, [id]: { type: "err", text: "Bot token missing." } }));
+        return;
+      }
+      setChannelOps((s) => ({ ...s, [id]: "testing" }));
+      setChannelMsg((m) => ({ ...m, [id]: null }));
+      try {
+        const r = await sendTestMessage(botToken, ch.chatId);
+        if (r.ok) {
+          setChannelMsg((m) => ({ ...m, [id]: { type: "ok", text: "Test sent ✓" } }));
+          appendTelegramHistory({
+            kind: "test",
+            status: "sent",
+            title: "Connection test",
+            chatId: ch.chatId,
+            source: ch.label,
+            detail: r.result?.messageId ? `messageId ${r.result.messageId}` : undefined,
+          });
+        } else {
+          const msg = humanError(r.error || "Test failed");
+          setChannelMsg((m) => ({ ...m, [id]: { type: "err", text: msg } }));
+          appendTelegramHistory({
+            kind: "test",
+            status: "failed",
+            title: "Connection test",
+            chatId: ch.chatId,
+            source: ch.label,
+            detail: msg,
+          });
+        }
+      } catch (e) {
+        const msg = humanError(e instanceof Error ? e.message : "Test failed");
+        setChannelMsg((m) => ({ ...m, [id]: { type: "err", text: msg } }));
         appendTelegramHistory({
           kind: "test",
           status: "failed",
-          title: "Connection test message",
-          chatId,
+          title: "Connection test",
+          chatId: ch.chatId,
+          source: ch.label,
           detail: msg,
         });
+      } finally {
+        setChannelOps((s) => ({ ...s, [id]: null }));
+        setTimeout(() => setChannelMsg((m) => ({ ...m, [id]: null })), 5000);
       }
-    } catch (e) {
-      const msg = humanError(e instanceof Error ? e.message : "Failed to send test");
-      setTestSendState({ state: "error", message: msg });
-      appendTelegramHistory({
-        kind: "test",
-        status: "failed",
-        title: "Connection test message",
-        chatId,
-        detail: msg,
-      });
-    } finally {
-      setTimeout(() => setTestSendState({ state: "idle" }), 5000);
+    },
+    [botToken, channels]
+  );
+
+  const handleStartEdit = useCallback((ch: TelegramChannel) => {
+    setEditingId(ch.id);
+    setEditLabel(ch.label);
+  }, []);
+
+  const handleSaveEdit = useCallback(() => {
+    if (!editingId) return;
+    const trimmed = editLabel.trim();
+    if (!trimmed) {
+      setEditingId(null);
+      return;
     }
-  }, [botToken, chatId]);
+    const next = channels.map((c) => (c.id === editingId ? { ...c, label: trimmed } : c));
+    persistChannels(next);
+    setEditingId(null);
+  }, [editingId, editLabel, channels, persistChannels]);
 
   const handleClearHistory = () => {
     if (window.confirm("Clear all activity log entries?")) {
@@ -258,19 +387,15 @@ export default function TelegramPage() {
     }
   };
 
-  const formChanged =
-    botToken.trim() !== settings.telegramBotToken.trim() ||
-    chatId.trim() !== settings.telegramChatId.trim();
-
-  const allReady =
-    botCheck.state === "ok" && chatCheck.state === "ok" && !formChanged;
-
-  // Stats
+  // ── Stats ─────────────────────────────────────────────────────
   const stats = useMemo(() => {
     const sent = history.filter((h) => h.status === "sent").length;
     const failed = history.filter((h) => h.status === "failed").length;
     return { sent, failed, total: history.length };
   }, [history]);
+
+  const verifiedCount = channels.filter((c) => c.verified).length;
+  const allConnected = botCheck.state === "ok" && channels.length > 0 && verifiedCount === channels.length;
 
   if (!isLoaded) return null;
 
@@ -295,7 +420,7 @@ export default function TelegramPage() {
                 <div className="min-w-0">
                   <h1 className="text-sm sm:text-base font-bold leading-tight truncate">Telegram Publisher</h1>
                   <p className="text-[10px] sm:text-xs text-muted-foreground truncate">
-                    Connect your bot to broadcast news & tweets
+                    {channels.length === 0 ? "No channels yet" : `${channels.length} channel${channels.length > 1 ? "s" : ""} configured`}
                   </p>
                 </div>
               </div>
@@ -306,12 +431,12 @@ export default function TelegramPage() {
       </header>
 
       <main className="max-w-5xl mx-auto px-3 sm:px-6 lg:px-8 py-6 space-y-6">
-        {/* ── Connection status hero ───────────────────────────────── */}
+        {/* ── Status hero ─────────────────────────────────────────── */}
         <div
           className={`rounded-xl border-2 p-5 sm:p-6 transition-colors ${
-            allReady
+            allConnected
               ? "border-green-500/50 bg-green-500/5"
-              : botCheck.state === "ok" || chatCheck.state === "ok"
+              : botCheck.state === "ok"
               ? "border-amber-500/40 bg-amber-500/5"
               : "border-border bg-muted/30"
           }`}
@@ -319,12 +444,10 @@ export default function TelegramPage() {
           <div className="flex flex-col sm:flex-row sm:items-center gap-4">
             <div
               className={`h-14 w-14 rounded-full flex items-center justify-center shrink-0 ${
-                allReady
-                  ? "bg-green-500/15"
-                  : "bg-sky-500/15"
+                allConnected ? "bg-green-500/15" : "bg-sky-500/15"
               }`}
             >
-              {allReady ? (
+              {allConnected ? (
                 <CheckCircle2 className="h-7 w-7 text-green-500" />
               ) : (
                 <Bot className="h-7 w-7 text-sky-500" />
@@ -332,272 +455,358 @@ export default function TelegramPage() {
             </div>
             <div className="flex-1 min-w-0">
               <h2 className="text-lg sm:text-xl font-bold">
-                {allReady ? "Connected & Ready" : "Set up your Telegram channel"}
+                {allConnected
+                  ? "Connected & Ready"
+                  : botCheck.state === "ok" && channels.length === 0
+                  ? "Add your first channel"
+                  : botCheck.state === "ok"
+                  ? "Verify your channels"
+                  : "Set up your bot"}
               </h2>
               <p className="text-sm text-muted-foreground mt-0.5">
-                {allReady ? (
+                {allConnected ? (
                   <>
                     Bot <span className="font-medium text-foreground">@{botCheck.bot?.username}</span> can post to{" "}
-                    <span className="font-medium text-foreground">{chatCheck.chat?.title || chatId}</span>
-                    {chatCheck.chat?.member_count !== undefined && (
-                      <> · {chatCheck.chat.member_count.toLocaleString()} members</>
-                    )}
+                    <span className="font-medium text-foreground">
+                      {channels.length} channel{channels.length > 1 ? "s" : ""}
+                    </span>
+                    . Use the <strong>Send</strong> button on any card or <strong>Publish</strong> in the header.
                   </>
+                ) : botCheck.state === "ok" ? (
+                  channels.length === 0
+                    ? "Bot is verified. Add a channel below to start publishing."
+                    : `${verifiedCount}/${channels.length} channels verified.`
                 ) : (
-                  "Follow the steps below to enable one-click publishing of news and tweets."
+                  "Get a bot token from @BotFather, then add one or more channels below."
                 )}
               </p>
             </div>
-            {allReady && (
-              <Badge variant="outline" className="border-green-500/40 text-green-600 dark:text-green-400 self-start sm:self-center">
-                Active
-              </Badge>
+            {allConnected && (
+              <span className="inline-flex items-center gap-1 self-start sm:self-center text-xs font-medium text-green-700 dark:text-green-400 bg-green-500/10 px-2.5 py-1 rounded-full border border-green-500/30">
+                <CheckCircle2 className="h-3 w-3" /> Active
+              </span>
             )}
           </div>
         </div>
 
-        {/* ── Setup wizard ─────────────────────────────────────────── */}
+        {/* ── Bot token section ───────────────────────────────────── */}
         <div className="rounded-xl border bg-card overflow-hidden">
-          <div className="px-5 py-4 border-b bg-muted/30">
-            <h3 className="font-semibold flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-sky-500" /> Setup
-            </h3>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Three steps. Takes about 2 minutes.
-            </p>
-          </div>
-
-          <div className="p-5 sm:p-6 space-y-6">
-            {/* Step 1: Bot Token */}
-            <Step
-              number={1}
-              title="Create a bot and paste its token"
-              done={botCheck.state === "ok"}
-              loading={botCheck.state === "checking"}
-              error={botCheck.state === "error"}
-            >
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Open Telegram and message{" "}
+          <div className="px-5 py-4 border-b bg-muted/30 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="font-semibold flex items-center gap-2">
+                <Bot className="h-4 w-4 text-sky-500" /> Bot Token
+              </h3>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                One bot can post to many channels. Get a token from{" "}
                 <a
                   href="https://t.me/BotFather"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-primary underline font-medium"
+                  className="text-primary underline"
                 >
                   @BotFather
-                </a>
-                . Send <code className="bg-muted px-1.5 py-0.5 rounded font-mono text-[11px]">/newbot</code> and follow the prompts. Copy the bot token (looks like{" "}
-                <code className="bg-muted px-1.5 py-0.5 rounded font-mono text-[11px]">123456:ABC-DEF...</code>) and paste below.
+                </a>{" "}
+                via <code className="bg-muted px-1 rounded font-mono">/newbot</code>.
               </p>
-              <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
-                <div className="relative flex-1">
-                  <Bot className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    type={showToken ? "text" : "password"}
-                    value={botToken}
-                    onChange={(e) => setBotToken(e.target.value)}
-                    placeholder="123456789:ABC-DEF1234ghIkl-zyx57W2v1u123ew11"
-                    className="pl-9 pr-20 font-mono text-xs"
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowToken((v) => !v)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] uppercase text-muted-foreground hover:text-foreground px-2 py-1 rounded"
-                  >
-                    {showToken ? "Hide" : "Show"}
-                  </button>
-                </div>
-              </div>
-              {botCheck.state === "ok" && botCheck.bot && (
-                <div className="flex items-center gap-2 text-xs text-green-600 dark:text-green-400">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  Verified: <strong>@{botCheck.bot.username}</strong> ({botCheck.bot.first_name})
-                </div>
-              )}
-              {botCheck.state === "error" && botCheck.error && (
-                <div className="flex items-start gap-2 text-xs text-red-600 dark:text-red-400">
-                  <XCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-                  <span>{botCheck.error}</span>
-                </div>
-              )}
-              {botCheck.state === "checking" && (
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Verifying bot token...
-                </div>
-              )}
-            </Step>
+            </div>
+            {botCheck.state === "ok" && botCheck.bot && (
+              <span className="hidden sm:inline-flex items-center gap-1 text-xs font-medium text-green-700 dark:text-green-400 bg-green-500/10 px-2 py-1 rounded border border-green-500/30 shrink-0">
+                <CheckCircle2 className="h-3 w-3" /> @{botCheck.bot.username}
+              </span>
+            )}
+          </div>
+          <div className="p-5 space-y-3">
+            <div className="relative">
+              <Bot className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input
+                type={showToken ? "text" : "password"}
+                value={botToken}
+                onChange={(e) => setBotToken(e.target.value)}
+                placeholder="123456789:ABC-DEF1234ghIkl-zyx57W2v1u123ew11"
+                className="pl-9 pr-20 font-mono text-xs"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <button
+                type="button"
+                onClick={() => setShowToken((v) => !v)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] uppercase text-muted-foreground hover:text-foreground px-2 py-1 rounded"
+              >
+                {showToken ? "Hide" : "Show"}
+              </button>
+            </div>
+            {botCheck.state === "ok" && botCheck.bot && (
+              <p className="flex items-center gap-1.5 text-xs text-green-700 dark:text-green-400">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Verified as <strong>@{botCheck.bot.username}</strong> ({botCheck.bot.first_name}). Saved automatically.
+              </p>
+            )}
+            {botCheck.state === "error" && botCheck.error && (
+              <p className="flex items-start gap-1.5 text-xs text-red-600 dark:text-red-400">
+                <XCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" /> <span>{botCheck.error}</span>
+              </p>
+            )}
+            {botCheck.state === "checking" && (
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Verifying with Telegram...
+              </p>
+            )}
+          </div>
+        </div>
 
-            {/* Step 2: Add to channel */}
-            <Step
-              number={2}
-              title="Add the bot to your channel as Administrator"
-              done={chatCheck.state === "ok"}
-              loading={chatCheck.state === "checking"}
-              error={chatCheck.state === "error"}
-              disabled={botCheck.state !== "ok"}
+        {/* ── Channels section ────────────────────────────────────── */}
+        <div className="rounded-xl border bg-card overflow-hidden">
+          <div className="px-5 py-4 border-b bg-muted/30 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="font-semibold flex items-center gap-2">
+                <Hash className="h-4 w-4 text-sky-500" /> Channels{" "}
+                <span className="text-xs font-normal text-muted-foreground">
+                  ({channels.length})
+                </span>
+              </h3>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Add as many channels or groups as you like. The default channel (★) gets one-click sends; others appear in the picker.
+              </p>
+            </div>
+          </div>
+
+          <div className="p-5 space-y-4">
+            {/* ── Add channel form ───────────────────────────── */}
+            <div
+              className={`rounded-lg border-2 border-dashed p-4 ${
+                botCheck.state === "ok"
+                  ? "border-sky-500/30 bg-sky-500/5"
+                  : "border-muted-foreground/20 bg-muted/30 opacity-60"
+              }`}
             >
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                In your channel: <strong>Settings → Administrators → Add Administrator</strong>, search for your bot, and grant it{" "}
-                <strong>&quot;Post Messages&quot;</strong> permission. Without admin rights, the bot cannot post.
+              <p className="text-xs font-semibold flex items-center gap-1.5 mb-3">
+                <Plus className="h-3.5 w-3.5 text-sky-500" /> Add a channel
+                {botCheck.state !== "ok" && (
+                  <span className="text-muted-foreground font-normal">(verify your bot first)</span>
+                )}
               </p>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Then enter your channel below. We accept any of these formats:
-              </p>
-              <ul className="text-xs text-muted-foreground leading-relaxed list-disc pl-5 space-y-0.5">
-                <li>
-                  Public channel username:{" "}
-                  <code className="bg-muted px-1.5 py-0.5 rounded font-mono text-[11px]">@yourchannel</code>{" "}
-                  or just <code className="bg-muted px-1.5 py-0.5 rounded font-mono text-[11px]">yourchannel</code>
-                </li>
-                <li>
-                  Channel URL:{" "}
-                  <code className="bg-muted px-1.5 py-0.5 rounded font-mono text-[11px]">https://t.me/yourchannel</code>
-                </li>
-                <li>
-                  Private channel numeric ID:{" "}
-                  <code className="bg-muted px-1.5 py-0.5 rounded font-mono text-[11px]">-1001234567890</code>{" "}
-                  (forward any message from your channel to{" "}
-                  <a
-                    href="https://t.me/userinfobot"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-primary underline"
-                  >
-                    @userinfobot
-                  </a>{" "}
-                  to find it)
-                </li>
-              </ul>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <div className="relative flex-1">
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_2fr_auto] gap-2">
+                <Input
+                  value={newLabel}
+                  onChange={(e) => setNewLabel(e.target.value)}
+                  placeholder="Label (optional)"
+                  className="text-xs"
+                  disabled={botCheck.state !== "ok"}
+                  spellCheck={false}
+                />
+                <div className="relative">
                   <Hash className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input
-                    value={chatId}
-                    onChange={(e) => setChatId(e.target.value)}
-                    onBlur={() => setChatId(formatChatId(chatId))}
-                    placeholder="@yourchannel · -1001234567890 · t.me/yourchannel"
+                    value={newChatId}
+                    onChange={(e) => setNewChatId(e.target.value)}
+                    onBlur={() => setNewChatId((v) => formatChatId(v))}
+                    placeholder="@yourchannel · t.me/yourchannel · -1001234567890"
                     className="pl-9 font-mono text-xs"
-                    autoComplete="off"
-                    spellCheck={false}
                     disabled={botCheck.state !== "ok"}
+                    spellCheck={false}
+                    autoComplete="off"
                   />
                 </div>
-              </div>
-              {chatCheck.state === "ok" && chatCheck.chat && (
-                <div className="flex items-start gap-2 text-xs text-green-600 dark:text-green-400">
-                  <CheckCircle2 className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-                  <div>
-                    Verified: <strong>{chatCheck.chat.title || chatCheck.chat.username || "Chat"}</strong>{" "}
-                    <span className="text-muted-foreground">({describeChat(chatCheck.chat)})</span>
-                  </div>
-                </div>
-              )}
-              {chatCheck.state === "error" && chatCheck.error && (
-                <div className="flex items-start gap-2 text-xs text-red-600 dark:text-red-400">
-                  <XCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-                  <span>{chatCheck.error}</span>
-                </div>
-              )}
-              {chatCheck.state === "checking" && (
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Verifying channel...
-                </div>
-              )}
-            </Step>
-
-            {/* Step 3: Test */}
-            <Step
-              number={3}
-              title="Send a test message to confirm everything works"
-              done={testSendState.state === "ok"}
-              loading={testSendState.state === "sending"}
-              error={testSendState.state === "error"}
-              disabled={chatCheck.state !== "ok"}
-            >
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                We&apos;ll send a small &quot;Hello from your dashboard&quot; message to the channel. It can be safely deleted afterwards.
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   size="sm"
-                  variant="outline"
-                  onClick={handleSendTest}
-                  disabled={chatCheck.state !== "ok" || testSendState.state === "sending"}
-                  className="gap-2"
+                  onClick={handleAddChannel}
+                  disabled={addCheck.state !== "ok" || addingNow}
+                  className="gap-1.5"
                 >
-                  {testSendState.state === "sending" ? (
+                  {addingNow ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
-                    <Send className="h-3.5 w-3.5" />
+                    <Plus className="h-3.5 w-3.5" />
                   )}
-                  Send Test Message
+                  Add
                 </Button>
-                {testSendState.state === "ok" && (
-                  <span className="flex items-center gap-1.5 text-xs text-green-600 dark:text-green-400">
-                    <CheckCircle2 className="h-3.5 w-3.5" /> {testSendState.message}
-                  </span>
-                )}
-                {testSendState.state === "error" && testSendState.message && (
-                  <span className="flex items-center gap-1.5 text-xs text-red-600 dark:text-red-400">
-                    <XCircle className="h-3.5 w-3.5" /> {testSendState.message}
-                  </span>
-                )}
               </div>
-            </Step>
 
-            {/* Save button */}
-            {formChanged && (
-              <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 flex flex-col sm:flex-row items-start sm:items-center gap-3">
-                <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                <p className="text-sm flex-1">
-                  You have unsaved changes. Click <strong>Save</strong> to make the Send buttons on news and tweet cards use this configuration.
-                </p>
-                <Button size="sm" onClick={handleSave} className="gap-1.5 shrink-0">
-                  <Save className="h-3.5 w-3.5" />
-                  {savedNotice ? "Saved ✓" : "Save"}
-                </Button>
+              {/* Add-form status */}
+              <div className="mt-2 min-h-[20px] text-xs">
+                {addCheck.state === "checking" && (
+                  <span className="flex items-center gap-1.5 text-muted-foreground">
+                    <Loader2 className="h-3 w-3 animate-spin" /> Verifying channel...
+                  </span>
+                )}
+                {addCheck.state === "ok" && addCheck.chat && (
+                  <span className="flex items-center gap-1.5 text-green-700 dark:text-green-400">
+                    <CheckCircle2 className="h-3 w-3" />
+                    Will add <strong>{addCheck.chat.title || addCheck.chat.username || newChatId}</strong>
+                    {addCheck.chat.member_count !== undefined && (
+                      <> · {addCheck.chat.member_count.toLocaleString()} members</>
+                    )}
+                  </span>
+                )}
+                {addCheck.state === "error" && addCheck.error && (
+                  <span className="flex items-start gap-1.5 text-red-600 dark:text-red-400">
+                    <XCircle className="h-3 w-3 mt-0.5 shrink-0" /> {addCheck.error}
+                  </span>
+                )}
               </div>
-            )}
-            {!formChanged && botToken && chatId && (
-              <div className="rounded-lg border border-green-500/30 bg-green-500/5 p-3 flex items-start sm:items-center gap-3">
-                <CheckCircle2 className="h-4 w-4 text-green-600 dark:text-green-400 shrink-0" />
-                <p className="text-sm">
-                  Settings saved. Use the <strong>Send</strong> button on any card, or <strong>Publish All</strong> to bulk-broadcast.
-                </p>
+            </div>
+
+            {/* ── Channels list ──────────────────────────────── */}
+            {channels.length === 0 ? (
+              <div className="text-center py-6 text-sm text-muted-foreground">
+                <Hash className="h-8 w-8 mx-auto mb-2 opacity-30" />
+                No channels yet. Add one above to start publishing.
               </div>
+            ) : (
+              <ul className="divide-y border rounded-lg overflow-hidden">
+                {channels.map((ch) => {
+                  const isDefault = ch.id === defaultId;
+                  const isEditing = editingId === ch.id;
+                  const op = channelOps[ch.id];
+                  const msg = channelMsg[ch.id];
+                  return (
+                    <li key={ch.id} className="bg-background hover:bg-muted/30 transition-colors">
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 sm:p-4">
+                        {/* Status dot */}
+                        <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
+                          <div
+                            className={`h-2 w-2 rounded-full shrink-0 ${
+                              ch.verified ? "bg-green-500" : "bg-amber-500"
+                            }`}
+                            title={ch.verified ? "Verified" : "Unverified"}
+                          />
+                          <div className="flex-1 min-w-0">
+                            {isEditing ? (
+                              <div className="flex items-center gap-1">
+                                <Input
+                                  value={editLabel}
+                                  onChange={(e) => setEditLabel(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") handleSaveEdit();
+                                    if (e.key === "Escape") setEditingId(null);
+                                  }}
+                                  autoFocus
+                                  className="h-7 text-xs"
+                                />
+                                <Button size="sm" onClick={handleSaveEdit} className="h-7 px-2 text-[10px]">
+                                  Save
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => setEditingId(null)}
+                                  className="h-7 px-2 text-[10px]"
+                                >
+                                  Cancel
+                                </Button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-1.5">
+                                <p className="text-sm font-medium truncate">{ch.label}</p>
+                                {isDefault && (
+                                  <span title="Default channel" className="shrink-0">
+                                    <Star className="h-3.5 w-3.5 text-amber-500 fill-amber-500" />
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleStartEdit(ch)}
+                                  className="text-muted-foreground hover:text-foreground shrink-0"
+                                  title="Edit label"
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                </button>
+                              </div>
+                            )}
+                            <p className="text-[11px] text-muted-foreground truncate font-mono">
+                              {ch.chatId}
+                              {ch.chatType && ` · ${ch.chatType}`}
+                              {ch.memberCount !== undefined && ` · ${ch.memberCount.toLocaleString()} members`}
+                            </p>
+                            {msg && (
+                              <p
+                                className={`text-[11px] mt-0.5 ${
+                                  msg.type === "ok"
+                                    ? "text-green-700 dark:text-green-400"
+                                    : "text-red-600 dark:text-red-400"
+                                }`}
+                              >
+                                {msg.text}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Actions */}
+                        <div className="flex items-center gap-1 flex-wrap">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleVerifyChannel(ch.id)}
+                            disabled={op === "verifying" || botCheck.state !== "ok"}
+                            className="h-7 px-2 gap-1 text-xs"
+                            title="Re-verify this channel"
+                          >
+                            {op === "verifying" ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <RefreshCw className="h-3 w-3" />
+                            )}
+                            <span className="hidden sm:inline">Verify</span>
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleTestSend(ch.id)}
+                            disabled={op === "testing" || botCheck.state !== "ok"}
+                            className="h-7 px-2 gap-1 text-xs"
+                            title="Send a test message"
+                          >
+                            {op === "testing" ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Send className="h-3 w-3" />
+                            )}
+                            <span className="hidden sm:inline">Test</span>
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleSetDefault(ch.id)}
+                            disabled={isDefault}
+                            className="h-7 px-2 gap-1 text-xs"
+                            title={isDefault ? "Already default" : "Make default"}
+                          >
+                            {isDefault ? (
+                              <Star className="h-3 w-3 fill-amber-500 text-amber-500" />
+                            ) : (
+                              <StarOff className="h-3 w-3" />
+                            )}
+                            <span className="hidden sm:inline">{isDefault ? "Default" : "Default"}</span>
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleRemoveChannel(ch.id)}
+                            className="h-7 px-2 gap-1 text-xs text-red-500 hover:text-red-600 hover:bg-red-500/10"
+                            title="Remove channel"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            <span className="hidden sm:inline">Remove</span>
+                          </Button>
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </div>
         </div>
 
         {/* ── Stats + Activity log ─────────────────────────────────── */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {/* Stats */}
           <div className="lg:col-span-1 space-y-3">
-            <StatCard
-              icon={<CheckCircle2 className="h-4 w-4" />}
-              label="Sent"
-              value={stats.sent}
-              tone="green"
-            />
-            <StatCard
-              icon={<XCircle className="h-4 w-4" />}
-              label="Failed"
-              value={stats.failed}
-              tone="red"
-            />
-            <StatCard
-              icon={<History className="h-4 w-4" />}
-              label="Total"
-              value={stats.total}
-              tone="muted"
-            />
+            <StatCard icon={<CheckCircle2 className="h-4 w-4" />} label="Sent" value={stats.sent} tone="green" />
+            <StatCard icon={<XCircle className="h-4 w-4" />} label="Failed" value={stats.failed} tone="red" />
+            <StatCard icon={<History className="h-4 w-4" />} label="Total" value={stats.total} tone="muted" />
           </div>
 
-          {/* Activity log */}
           <div className="lg:col-span-2 rounded-xl border bg-card overflow-hidden flex flex-col">
             <div className="px-5 py-4 border-b bg-muted/30 flex items-center justify-between">
               <h3 className="font-semibold flex items-center gap-2">
@@ -619,8 +828,7 @@ export default function TelegramPage() {
               {history.length === 0 ? (
                 <div className="p-8 text-center text-sm text-muted-foreground">
                   <Eye className="h-8 w-8 mx-auto mb-2 opacity-40" />
-                  No messages sent yet. Try sending a test message above, or click the{" "}
-                  <Send className="h-3 w-3 inline-block" /> button on any news/tweet card.
+                  No messages sent yet. Click <Send className="h-3 w-3 inline-block" /> on any channel above for a test, or send a card from the dashboard.
                 </div>
               ) : (
                 <ul className="divide-y">
@@ -668,9 +876,10 @@ export default function TelegramPage() {
           <div className="flex items-start gap-2">
             <Globe className="h-4 w-4 mt-0.5 shrink-0" />
             <p className="leading-relaxed">
-              Your bot token and chat ID are stored only in this browser&apos;s local storage. They are never logged or persisted on the server. The dashboard backend forwards each message directly to{" "}
+              Your bot token and channel list are stored only in this browser&apos;s local storage. They are never logged or persisted on the server. The dashboard backend forwards each message directly to{" "}
               <code className="bg-muted px-1 rounded font-mono text-[11px]">api.telegram.org</code>{" "}
-              using your token, then immediately forgets it.
+              using your token, then immediately forgets it. Use the{" "}
+              <strong>Trash</strong> button to remove a channel anytime.
             </p>
           </div>
         </div>
@@ -682,54 +891,6 @@ export default function TelegramPage() {
 // ─────────────────────────────────────────────────────────────────────
 // Subcomponents
 // ─────────────────────────────────────────────────────────────────────
-
-function Step({
-  number,
-  title,
-  done,
-  loading,
-  error,
-  disabled,
-  children,
-}: {
-  number: number;
-  title: string;
-  done?: boolean;
-  loading?: boolean;
-  error?: boolean;
-  disabled?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className={`flex gap-4 ${disabled ? "opacity-50" : ""}`}>
-      <div className="shrink-0">
-        <div
-          className={`h-8 w-8 rounded-full flex items-center justify-center text-sm font-semibold border-2 transition-colors ${
-            done
-              ? "border-green-500 bg-green-500/10 text-green-600 dark:text-green-400"
-              : error
-              ? "border-red-500 bg-red-500/10 text-red-600 dark:text-red-400"
-              : loading
-              ? "border-sky-500 bg-sky-500/10 text-sky-600 dark:text-sky-400"
-              : "border-border bg-muted text-muted-foreground"
-          }`}
-        >
-          {done ? (
-            <CheckCircle2 className="h-4 w-4" />
-          ) : loading ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            number
-          )}
-        </div>
-      </div>
-      <div className="flex-1 min-w-0 space-y-2.5 pb-1">
-        <h4 className="font-semibold text-sm">{title}</h4>
-        {children}
-      </div>
-    </div>
-  );
-}
 
 function StatCard({
   icon,
@@ -777,17 +938,13 @@ function HistoryRow({ entry }: { entry: TelegramHistoryEntry }) {
       <div className="flex items-start gap-3">
         <div
           className={`h-7 w-7 rounded-md flex items-center justify-center shrink-0 ${
-            isError
-              ? "bg-red-500/10 text-red-500"
-              : "bg-green-500/10 text-green-500"
+            isError ? "bg-red-500/10 text-red-500" : "bg-green-500/10 text-green-500"
           }`}
         >
           {isError ? <XCircle className="h-3.5 w-3.5" /> : <KindIcon className="h-3.5 w-3.5" />}
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium leading-snug line-clamp-2 break-words">
-            {entry.title}
-          </p>
+          <p className="text-sm font-medium leading-snug line-clamp-2 break-words">{entry.title}</p>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-[11px] text-muted-foreground">
             {entry.source && <span className="truncate max-w-[160px]">{entry.source}</span>}
             <span title={date.toLocaleString()}>{timeAgo}</span>
@@ -812,3 +969,4 @@ function HistoryRow({ entry }: { entry: TelegramHistoryEntry }) {
     </li>
   );
 }
+
