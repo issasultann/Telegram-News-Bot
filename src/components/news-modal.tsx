@@ -10,7 +10,6 @@ import {
   ExternalLink,
   Copy,
   Check,
-  Calendar,
   Globe2,
 } from "lucide-react";
 import { TranslationEntry } from "@/app/page";
