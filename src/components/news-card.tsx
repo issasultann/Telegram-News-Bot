@@ -5,9 +5,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Article, API_SOURCES } from "@/lib/types";
-import { ExternalLink, Calendar, Languages, RotateCcw, Loader2, Copy, Check, Expand, Globe } from "lucide-react";
+import { ExternalLink, Calendar, Languages, RotateCcw, Loader2, Copy, Check, Expand, Globe, Send } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { useSettingsContext } from "@/contexts/settings-context";
+import { sendArticleToTelegram } from "@/lib/telegram-client";
 import { TranslationEntry } from "@/app/page";
 
 interface NewsCardProps {
@@ -31,6 +32,8 @@ export function NewsCard({ article, globalTranslation, globalRewrite, onExpand }
   const [isTranslating, setIsTranslating] = useState(false);
   const [showLocalTranslated, setShowLocalTranslated] = useState(false);
   const [translationError, setTranslationError] = useState<string | null>(null);
+  const [tgState, setTgState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [tgError, setTgError] = useState<string | null>(null);
 
   const handleTranslate = async () => {
     if (localTranslation) {
@@ -106,6 +109,42 @@ export function NewsCard({ article, globalTranslation, globalRewrite, onExpand }
     }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleSendToTelegram = async () => {
+    if (!settings.telegramBotToken.trim() || !settings.telegramChatId.trim()) {
+      setTgState("error");
+      setTgError("Telegram not configured. Open Settings → Telegram Publisher.");
+      setTimeout(() => { setTgState("idle"); setTgError(null); }, 3500);
+      return;
+    }
+    setTgState("sending");
+    setTgError(null);
+    try {
+      // Send the currently-displayed version (translated/rewritten if active)
+      const payload: Article = {
+        ...article,
+        title: displayTitle,
+        description: displayDesc,
+      };
+      const r = await sendArticleToTelegram(
+        settings.telegramBotToken,
+        settings.telegramChatId,
+        payload
+      );
+      if (r.ok) {
+        setTgState("sent");
+        setTimeout(() => setTgState("idle"), 2500);
+      } else {
+        setTgState("error");
+        setTgError((r.error || "Failed to send").slice(0, 140));
+        setTimeout(() => { setTgState("idle"); setTgError(null); }, 4000);
+      }
+    } catch (e) {
+      setTgState("error");
+      setTgError(e instanceof Error ? e.message.slice(0, 140) : "Failed to send");
+      setTimeout(() => { setTgState("idle"); setTgError(null); }, 4000);
+    }
   };
 
   // Extract domain from article URL for display
@@ -246,6 +285,34 @@ export function NewsCard({ article, globalTranslation, globalRewrite, onExpand }
               title="Copy article"
             >
               {copied ? <Check className="h-3 w-3 text-green-500" /> : <Copy className="h-3 w-3" />}
+            </button>
+            {/* Send to Telegram */}
+            <button
+              onClick={handleSendToTelegram}
+              disabled={tgState === "sending"}
+              className={`h-6 w-6 flex items-center justify-center rounded transition-colors ${
+                tgState === "sent"
+                  ? "text-green-500 bg-green-500/10"
+                  : tgState === "error"
+                  ? "text-red-500 bg-red-500/10"
+                  : settings.telegramBotToken && settings.telegramChatId
+                  ? "text-sky-500 hover:text-sky-600 hover:bg-sky-500/10"
+                  : "text-muted-foreground/60 hover:text-sky-500 hover:bg-muted"
+              }`}
+              title={
+                tgError ||
+                (settings.telegramBotToken && settings.telegramChatId
+                  ? `Send to Telegram (${settings.telegramChatId})`
+                  : "Send to Telegram (configure in Settings)")
+              }
+            >
+              {tgState === "sending" ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : tgState === "sent" ? (
+                <Check className="h-3 w-3" />
+              ) : (
+                <Send className="h-3 w-3" />
+              )}
             </button>
             {/* Expand */}
             <button

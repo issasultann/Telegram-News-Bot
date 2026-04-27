@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { Tweet } from "@/lib/types";
 import { formatDistanceToNow } from "date-fns";
-import { Heart, Repeat2, MessageCircle, Copy, Check, ExternalLink } from "lucide-react";
+import { Heart, Repeat2, MessageCircle, Copy, Check, ExternalLink, Send, Loader2 } from "lucide-react";
+import { useSettingsContext } from "@/contexts/settings-context";
+import { sendTweetToTelegram } from "@/lib/telegram-client";
 
 interface TweetCardProps {
   tweet: Tweet;
@@ -11,7 +13,10 @@ interface TweetCardProps {
 }
 
 export function TweetCard({ tweet, isTranslated }: TweetCardProps) {
+  const settings = useSettingsContext();
   const [copied, setCopied] = useState(false);
+  const [tgState, setTgState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [tgError, setTgError] = useState<string | null>(null);
 
   const publishedDate = new Date(tweet.createdAt);
   const isValidDate = !isNaN(publishedDate.getTime());
@@ -33,6 +38,36 @@ export function TweetCard({ tweet, isTranslated }: TweetCardProps) {
     }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleSendToTelegram = async () => {
+    if (!settings.telegramBotToken.trim() || !settings.telegramChatId.trim()) {
+      setTgState("error");
+      setTgError("Telegram not configured. Open Settings → Telegram Publisher.");
+      setTimeout(() => { setTgState("idle"); setTgError(null); }, 3500);
+      return;
+    }
+    setTgState("sending");
+    setTgError(null);
+    try {
+      const r = await sendTweetToTelegram(
+        settings.telegramBotToken,
+        settings.telegramChatId,
+        tweet
+      );
+      if (r.ok) {
+        setTgState("sent");
+        setTimeout(() => setTgState("idle"), 2500);
+      } else {
+        setTgState("error");
+        setTgError((r.error || "Failed to send").slice(0, 140));
+        setTimeout(() => { setTgState("idle"); setTgError(null); }, 4000);
+      }
+    } catch (e) {
+      setTgState("error");
+      setTgError(e instanceof Error ? e.message.slice(0, 140) : "Failed to send");
+      setTimeout(() => { setTgState("idle"); setTgError(null); }, 4000);
+    }
   };
 
   return (
@@ -114,6 +149,33 @@ export function TweetCard({ tweet, isTranslated }: TweetCardProps) {
             title="Copy tweet"
           >
             {copied ? <Check className="h-3 w-3 text-green-500" /> : <Copy className="h-3 w-3" />}
+          </button>
+          <button
+            onClick={handleSendToTelegram}
+            disabled={tgState === "sending"}
+            className={`h-6 w-6 flex items-center justify-center rounded transition-colors ${
+              tgState === "sent"
+                ? "text-green-500 bg-green-500/10"
+                : tgState === "error"
+                ? "text-red-500 bg-red-500/10"
+                : settings.telegramBotToken && settings.telegramChatId
+                ? "text-sky-500 hover:text-sky-600 hover:bg-sky-500/10"
+                : "text-muted-foreground/60 hover:text-sky-500 hover:bg-muted"
+            }`}
+            title={
+              tgError ||
+              (settings.telegramBotToken && settings.telegramChatId
+                ? `Send to Telegram (${settings.telegramChatId})`
+                : "Send to Telegram (configure in Settings)")
+            }
+          >
+            {tgState === "sending" ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : tgState === "sent" ? (
+              <Check className="h-3 w-3" />
+            ) : (
+              <Send className="h-3 w-3" />
+            )}
           </button>
           <a
             href={tweet.url}

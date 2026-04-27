@@ -7,6 +7,11 @@ export interface DashboardSettings {
   aiCustomPrompt: string;
   twitterHashtags: string;
   twitterBearerToken: string;
+  // Telegram publisher
+  telegramBotToken: string;
+  telegramChatId: string;
+  telegramApiId: string;
+  telegramApiHash: string;
 }
 
 export const DEFAULT_SETTINGS: DashboardSettings = {
@@ -18,6 +23,10 @@ export const DEFAULT_SETTINGS: DashboardSettings = {
   aiCustomPrompt: "Rewrite this news article in a clear, concise, and neutral tone. Keep the key facts but make it easier to read.",
   twitterHashtags: "Iran, Tehran, IRGC",
   twitterBearerToken: "",
+  telegramBotToken: "",
+  telegramChatId: "",
+  telegramApiId: "25417419",
+  telegramApiHash: "7c38efd5c89d0654327bf219247d4c94",
 };
 
 // Built-in system prompts — not exposed to users

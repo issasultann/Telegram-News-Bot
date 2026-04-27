@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { X, RotateCcw, Save, Settings2, Info, Sparkles } from "lucide-react";
+import { X, RotateCcw, Save, Settings2, Info, Sparkles, Send, Loader2, CheckCircle2, XCircle } from "lucide-react";
+import { verifyBotToken } from "@/lib/telegram-client";
 import {
   DashboardSettings,
   DEFAULT_SETTINGS,
@@ -38,6 +39,31 @@ export function SettingsPanel({
 }: SettingsPanelProps) {
   const [draft, setDraft] = useState<DashboardSettings>(settings);
   const [saveState, setSaveState] = useState<"idle" | "saved">("idle");
+
+  // Telegram bot verification state
+  const [tgVerify, setTgVerify] = useState<{
+    state: "idle" | "checking" | "ok" | "error";
+    message?: string;
+  }>({ state: "idle" });
+
+  const handleVerifyTelegram = async () => {
+    if (!draft.telegramBotToken.trim()) {
+      setTgVerify({ state: "error", message: "Please enter a bot token first." });
+      return;
+    }
+    setTgVerify({ state: "checking" });
+    try {
+      const r = await verifyBotToken(draft.telegramBotToken);
+      if (r.ok && r.bot) {
+        const name = r.bot.username ? `@${r.bot.username}` : r.bot.first_name || "bot";
+        setTgVerify({ state: "ok", message: `Connected as ${name}` });
+      } else {
+        setTgVerify({ state: "error", message: r.error || "Invalid bot token" });
+      }
+    } catch (e) {
+      setTgVerify({ state: "error", message: e instanceof Error ? e.message : "Failed to verify" });
+    }
+  };
 
   useEffect(() => {
     setDraft(settings);
@@ -185,6 +211,141 @@ export function SettingsPanel({
                 </a>.
               </p>
             </div>
+          </section>
+
+          {/* ── Telegram Publisher ── */}
+          <section className={sectionClass}>
+            <p className={sectionHeaderClass}>
+              <span className="flex items-center gap-1.5">
+                <Send className="h-3 w-3" /> Telegram Publisher
+              </span>
+            </p>
+
+            <div className="flex items-start gap-2 rounded-lg border bg-sky-500/5 border-sky-500/20 p-3">
+              <Send className="h-4 w-4 text-sky-500 mt-0.5 shrink-0" />
+              <div className="text-[11px] text-muted-foreground leading-relaxed space-y-1.5">
+                <p>
+                  <strong className="text-foreground">Publish news & tweets to your Telegram channel</strong> with
+                  one click. Each card on the dashboard will get a <strong>Send</strong> button.
+                </p>
+                <p>
+                  <strong>Quick setup (2 minutes):</strong>
+                </p>
+                <ol className="list-decimal pl-4 space-y-0.5">
+                  <li>
+                    Open Telegram → message{" "}
+                    <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer" className="text-primary underline">@BotFather</a>{" "}
+                    → <code className="bg-muted px-1 rounded font-mono text-[10px]">/newbot</code> → copy the token below.
+                  </li>
+                  <li>Add your bot to your channel as an <strong>Administrator</strong> with &quot;Post Messages&quot; permission.</li>
+                  <li>
+                    Paste your channel username (e.g. <code className="bg-muted px-1 rounded font-mono text-[10px]">@mychannel</code>) or numeric chat ID below.
+                  </li>
+                </ol>
+              </div>
+            </div>
+
+            <div>
+              <label className={labelClass}>Bot Token</label>
+              <Input
+                type="password"
+                value={draft.telegramBotToken}
+                onChange={(e) => {
+                  set("telegramBotToken", e.target.value);
+                  setTgVerify({ state: "idle" });
+                }}
+                placeholder="123456789:ABC-DEF1234ghIkl-zyx57W2v1u123ew11"
+                className="font-mono text-xs"
+              />
+              <p className={hintClass}>
+                Your Bot API token from <strong>@BotFather</strong>. Stored locally in your browser.
+              </p>
+            </div>
+
+            <div>
+              <label className={labelClass}>Channel / Chat ID</label>
+              <Input
+                value={draft.telegramChatId}
+                onChange={(e) => set("telegramChatId", e.target.value)}
+                placeholder="@yourchannel  or  -1001234567890"
+                className="font-mono text-xs"
+              />
+              <p className={hintClass}>
+                Public channel: <code className="bg-muted px-1 rounded font-mono text-[10px]">@channelname</code>.
+                Private channel: numeric ID starting with <code className="bg-muted px-1 rounded font-mono text-[10px]">-100</code>{" "}
+                (forward a message from the channel to{" "}
+                <a href="https://t.me/userinfobot" target="_blank" rel="noopener noreferrer" className="text-primary underline">@userinfobot</a> to find it).
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleVerifyTelegram}
+                disabled={tgVerify.state === "checking" || !draft.telegramBotToken.trim()}
+                className="gap-1.5"
+              >
+                {tgVerify.state === "checking" ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Checking...
+                  </>
+                ) : (
+                  <>
+                    <Send className="h-3.5 w-3.5" />
+                    Test Connection
+                  </>
+                )}
+              </Button>
+              {tgVerify.state === "ok" && (
+                <span className="flex items-center gap-1 text-xs text-green-600 dark:text-green-400">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {tgVerify.message}
+                </span>
+              )}
+              {tgVerify.state === "error" && (
+                <span className="flex items-center gap-1 text-xs text-red-600 dark:text-red-400">
+                  <XCircle className="h-3.5 w-3.5" />
+                  {tgVerify.message}
+                </span>
+              )}
+            </div>
+
+            <details className="rounded-lg border bg-muted/30 p-3 text-[11px] text-muted-foreground">
+              <summary className="cursor-pointer select-none font-medium">
+                Advanced: Telegram API ID / Hash (MTProto, optional)
+              </summary>
+              <div className="mt-3 space-y-3">
+                <p className="leading-relaxed">
+                  <strong>Not required.</strong> The Bot API above is enough to publish news.
+                  These credentials enable advanced features (e.g. listing your channels) via{" "}
+                  <a href="https://core.telegram.org/api/obtaining_api_id" target="_blank" rel="noopener noreferrer" className="text-primary underline">
+                    the MTProto user API
+                  </a>.
+                </p>
+                <div>
+                  <label className={labelClass + " text-xs"}>API ID</label>
+                  <Input
+                    value={draft.telegramApiId}
+                    onChange={(e) => set("telegramApiId", e.target.value)}
+                    placeholder="25417419"
+                    className="font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className={labelClass + " text-xs"}>API Hash</label>
+                  <Input
+                    type="password"
+                    value={draft.telegramApiHash}
+                    onChange={(e) => set("telegramApiHash", e.target.value)}
+                    placeholder="abcd1234..."
+                    className="font-mono text-xs"
+                  />
+                </div>
+              </div>
+            </details>
           </section>
 
           {/* ── Translation ── */}

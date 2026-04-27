@@ -17,7 +17,8 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { ApiSource, Article } from "@/lib/types";
 import { translateArticle } from "@/lib/translate-client";
-import { RefreshCw, Globe, Settings2, Languages, Loader2, Sparkles } from "lucide-react";
+import { sendBatchToTelegram } from "@/lib/telegram-client";
+import { RefreshCw, Globe, Settings2, Languages, Loader2, Sparkles, Send } from "lucide-react";
 
 const XLogo = () => (
   <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor">
@@ -84,6 +85,10 @@ export default function Home() {
   const [isRewritingAll, setIsRewritingAll] = useState(false);
   const [rewriteProgress, setRewriteProgress] = useState({ done: 0, total: 0 });
   const [showRewritten, setShowRewritten] = useState(false);
+
+  // Telegram bulk publish state
+  const [tgPublishState, setTgPublishState] = useState<"idle" | "publishing" | "done" | "error">("idle");
+  const [tgPublishMsg, setTgPublishMsg] = useState<string | null>(null);
 
   // Use settings-driven topic & keywords — SWR automatically re-fetches when these change
   const topic = settings.searchTopic || "Iran";
@@ -257,6 +262,73 @@ export default function Home() {
     }
   };
 
+  const handlePublishAllToTelegram = async () => {
+    if (tgPublishState === "publishing") return;
+
+    if (!settings.telegramBotToken.trim() || !settings.telegramChatId.trim()) {
+      setTgPublishState("error");
+      setTgPublishMsg("Telegram not configured. Open Settings → Telegram Publisher.");
+      setTimeout(() => { setTgPublishState("idle"); setTgPublishMsg(null); }, 4000);
+      return;
+    }
+    if (filteredArticles.length === 0) {
+      setTgPublishState("error");
+      setTgPublishMsg("No articles to publish.");
+      setTimeout(() => { setTgPublishState("idle"); setTgPublishMsg(null); }, 3000);
+      return;
+    }
+
+    // Confirm before publishing many articles
+    const count = Math.min(filteredArticles.length, 30);
+    if (!window.confirm(
+      `Publish the top ${count} article${count !== 1 ? "s" : ""} to ${settings.telegramChatId}?` +
+      (count < filteredArticles.length ? `\n(Limited to 30 per batch to avoid rate limits.)` : "")
+    )) return;
+
+    setTgPublishState("publishing");
+    setTgPublishMsg(`Publishing ${count} articles…`);
+
+    // Apply currently-displayed translations/rewrites
+    const activeMap = showTranslated
+      ? (showRewritten ? rewriteTranslations : translations)
+      : null;
+    const articlesToSend = filteredArticles.slice(0, count).map((a) => {
+      const t = activeMap?.get(a.id);
+      const r = showRewritten ? rewrites.get(a.id) : null;
+      const finalTitle = t?.title ?? r?.title ?? a.title;
+      const finalDesc = t?.description ?? r?.description ?? a.description;
+      return { ...a, title: finalTitle, description: finalDesc };
+    });
+
+    try {
+      const result = await sendBatchToTelegram(
+        settings.telegramBotToken,
+        settings.telegramChatId,
+        articlesToSend,
+        "article"
+      );
+      if (result.ok) {
+        const sent = result.sent ?? 0;
+        const failed = result.failed ?? 0;
+        if (failed === 0) {
+          setTgPublishState("done");
+          setTgPublishMsg(`✓ Published ${sent} article${sent !== 1 ? "s" : ""} to Telegram`);
+        } else {
+          setTgPublishState("error");
+          setTgPublishMsg(`Sent ${sent}, failed ${failed}. Check the channel.`);
+        }
+      } else {
+        setTgPublishState("error");
+        setTgPublishMsg(result.error || "Publish failed");
+      }
+    } catch (e) {
+      setTgPublishState("error");
+      setTgPublishMsg(e instanceof Error ? e.message : "Publish failed");
+    } finally {
+      setTimeout(() => { setTgPublishState("idle"); setTgPublishMsg(null); }, 5000);
+    }
+  };
+
   // Clear AI results when topic changes
   const handleSaveSettings = useCallback((newSettings: typeof settings) => {
     saveSettings(newSettings);
@@ -340,6 +412,40 @@ export default function Home() {
                       </span>
                     </>
                   )}
+                </Button>
+
+                {/* Publish All to Telegram */}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handlePublishAllToTelegram}
+                  disabled={tgPublishState === "publishing" || isLoading}
+                  className={`gap-1.5 h-8 px-2 sm:px-3 ${
+                    tgPublishState === "done"
+                      ? "border-green-500/50 text-green-600 dark:text-green-400"
+                      : tgPublishState === "error"
+                      ? "border-red-500/50 text-red-600 dark:text-red-400"
+                      : settings.telegramBotToken && settings.telegramChatId
+                      ? "border-sky-500/50 text-sky-600 dark:text-sky-400 hover:bg-sky-500/10"
+                      : ""
+                  }`}
+                  title={
+                    tgPublishMsg ||
+                    (settings.telegramBotToken && settings.telegramChatId
+                      ? `Publish all visible articles to ${settings.telegramChatId}`
+                      : "Configure Telegram in Settings to enable")
+                  }
+                >
+                  {tgPublishState === "publishing" ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {tgPublishState === "publishing" ? "Publishing..." :
+                     tgPublishState === "done" ? "Sent ✓" :
+                     "Publish"}
+                  </span>
                 </Button>
 
                 <Button
@@ -429,6 +535,24 @@ export default function Home() {
                 {rewriteProgress.done} of {rewriteProgress.total} articles
               </p>
             </div>
+          </div>
+        )}
+
+        {/* Telegram publish banner */}
+        {tgPublishMsg && (
+          <div className={`rounded-lg border p-3 flex items-center gap-3 ${
+            tgPublishState === "done"
+              ? "border-green-500/30 bg-green-500/5 text-green-700 dark:text-green-400"
+              : tgPublishState === "error"
+              ? "border-red-500/30 bg-red-500/5 text-red-700 dark:text-red-400"
+              : "border-sky-500/30 bg-sky-500/5 text-sky-700 dark:text-sky-400"
+          }`}>
+            {tgPublishState === "publishing" ? (
+              <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+            ) : (
+              <Send className="h-4 w-4 shrink-0" />
+            )}
+            <p className="text-sm font-medium flex-1">{tgPublishMsg}</p>
           </div>
         )}
 

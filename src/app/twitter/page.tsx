@@ -23,7 +23,9 @@ import {
   Languages,
   Loader2,
   MessageCircle,
+  Send,
 } from "lucide-react";
+import { sendBatchToTelegram } from "@/lib/telegram-client";
 
 interface TwitterAPIResponse {
   results: TweetSearchResponse[];
@@ -79,6 +81,10 @@ function TwitterPageContent() {
   const [isTranslatingAll, setIsTranslatingAll] = useState(false);
   const [translateProgress, setTranslateProgress] = useState({ done: 0, total: 0 });
   const [showTranslated, setShowTranslated] = useState(false);
+
+  // Telegram bulk publish state
+  const [tgPublishState, setTgPublishState] = useState<"idle" | "publishing" | "done" | "error">("idle");
+  const [tgPublishMsg, setTgPublishMsg] = useState<string | null>(null);
 
   const swrKey =
     hashtags.length > 0
@@ -190,6 +196,64 @@ function TwitterPageContent() {
     setIsTranslatingAll(false);
   }, [isTranslatingAll, filteredTweets, translations, settings]);
 
+  const handlePublishAllToTelegram = useCallback(async () => {
+    if (tgPublishState === "publishing") return;
+    if (!settings.telegramBotToken.trim() || !settings.telegramChatId.trim()) {
+      setTgPublishState("error");
+      setTgPublishMsg("Telegram not configured. Open the dashboard's Settings → Telegram Publisher.");
+      setTimeout(() => { setTgPublishState("idle"); setTgPublishMsg(null); }, 4000);
+      return;
+    }
+    if (filteredTweets.length === 0) {
+      setTgPublishState("error");
+      setTgPublishMsg("No tweets to publish.");
+      setTimeout(() => { setTgPublishState("idle"); setTgPublishMsg(null); }, 3000);
+      return;
+    }
+
+    const count = Math.min(filteredTweets.length, 30);
+    if (!window.confirm(
+      `Publish the top ${count} tweet${count !== 1 ? "s" : ""} to ${settings.telegramChatId}?` +
+      (count < filteredTweets.length ? `\n(Limited to 30 per batch to avoid rate limits.)` : "")
+    )) return;
+
+    setTgPublishState("publishing");
+    setTgPublishMsg(`Publishing ${count} tweets…`);
+
+    const tweetsToSend = filteredTweets.slice(0, count).map((t) => {
+      const translated = showTranslated ? translations.get(t.id) : undefined;
+      return translated ? { ...t, text: translated } : t;
+    });
+
+    try {
+      const result = await sendBatchToTelegram(
+        settings.telegramBotToken,
+        settings.telegramChatId,
+        tweetsToSend,
+        "tweet"
+      );
+      if (result.ok) {
+        const sent = result.sent ?? 0;
+        const failed = result.failed ?? 0;
+        if (failed === 0) {
+          setTgPublishState("done");
+          setTgPublishMsg(`✓ Published ${sent} tweet${sent !== 1 ? "s" : ""} to Telegram`);
+        } else {
+          setTgPublishState("error");
+          setTgPublishMsg(`Sent ${sent}, failed ${failed}.`);
+        }
+      } else {
+        setTgPublishState("error");
+        setTgPublishMsg(result.error || "Publish failed");
+      }
+    } catch (e) {
+      setTgPublishState("error");
+      setTgPublishMsg(e instanceof Error ? e.message : "Publish failed");
+    } finally {
+      setTimeout(() => { setTgPublishState("idle"); setTgPublishMsg(null); }, 5000);
+    }
+  }, [tgPublishState, settings.telegramBotToken, settings.telegramChatId, filteredTweets, showTranslated, translations]);
+
   const notConfigured =
     data?.error === "not_configured" || data?.error === "auth_failed";
 
@@ -251,6 +315,40 @@ function TwitterPageContent() {
                       </span>
                     </>
                   )}
+                </Button>
+
+                {/* Publish All to Telegram */}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handlePublishAllToTelegram}
+                  disabled={tgPublishState === "publishing" || isLoading || filteredTweets.length === 0}
+                  className={`gap-1.5 h-8 px-2 sm:px-3 ${
+                    tgPublishState === "done"
+                      ? "border-green-500/50 text-green-600 dark:text-green-400"
+                      : tgPublishState === "error"
+                      ? "border-red-500/50 text-red-600 dark:text-red-400"
+                      : settings.telegramBotToken && settings.telegramChatId
+                      ? "border-sky-500/50 text-sky-600 dark:text-sky-400 hover:bg-sky-500/10"
+                      : ""
+                  }`}
+                  title={
+                    tgPublishMsg ||
+                    (settings.telegramBotToken && settings.telegramChatId
+                      ? `Publish all visible tweets to ${settings.telegramChatId}`
+                      : "Configure Telegram in Settings to enable")
+                  }
+                >
+                  {tgPublishState === "publishing" ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {tgPublishState === "publishing" ? "Publishing..." :
+                     tgPublishState === "done" ? "Sent ✓" :
+                     "Publish"}
+                  </span>
                 </Button>
 
                 <Button
@@ -364,6 +462,24 @@ function TwitterPageContent() {
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">{translateProgress.done} of {translateProgress.total} tweets</p>
               </div>
+            </div>
+          )}
+
+          {/* Telegram publish banner */}
+          {tgPublishMsg && (
+            <div className={`rounded-lg border p-3 flex items-center gap-3 ${
+              tgPublishState === "done"
+                ? "border-green-500/30 bg-green-500/5 text-green-700 dark:text-green-400"
+                : tgPublishState === "error"
+                ? "border-red-500/30 bg-red-500/5 text-red-700 dark:text-red-400"
+                : "border-sky-500/30 bg-sky-500/5 text-sky-700 dark:text-sky-400"
+            }`}>
+              {tgPublishState === "publishing" ? (
+                <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+              ) : (
+                <Send className="h-4 w-4 shrink-0" />
+              )}
+              <p className="text-sm font-medium flex-1">{tgPublishMsg}</p>
             </div>
           )}
 

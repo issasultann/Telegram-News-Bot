@@ -210,6 +210,81 @@ async def api_rewrite(body: RewriteRequest):
         return JSONResponse(content={"error": msg}, status_code=500)
 
 
+# ── Routes: API — Telegram publisher ─────────────────────────────────────────
+class TelegramVerifyRequest(BaseModel):
+    botToken: str = ""
+
+
+class TelegramSendRequest(BaseModel):
+    botToken: str = ""
+    chatId: str = ""
+    kind: str = "article"  # "article" | "tweet"
+    item: dict = {}
+
+
+class TelegramBatchRequest(BaseModel):
+    botToken: str = ""
+    chatId: str = ""
+    kind: str = "article"
+    items: list[dict] = []
+
+
+@app.post("/api/telegram/me")
+async def api_telegram_me(body: TelegramVerifyRequest):
+    """Verify a bot token by calling Telegram's /getMe."""
+    from src.telegram_publisher import get_me, TelegramError
+    if not body.botToken.strip():
+        return JSONResponse(content={"error": "bot token is required"}, status_code=400)
+    try:
+        bot = await get_me(body.botToken)
+        return {"ok": True, "bot": bot}
+    except TelegramError as e:
+        return JSONResponse(content={"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        return JSONResponse(content={"ok": False, "error": str(e)}, status_code=500)
+
+
+@app.post("/api/telegram/send")
+async def api_telegram_send(body: TelegramSendRequest):
+    """Publish a single article or tweet to a Telegram chat/channel."""
+    from src.telegram_publisher import publish_article, publish_tweet, TelegramError
+    if not body.botToken.strip() or not body.chatId.strip():
+        return JSONResponse(
+            content={"ok": False, "error": "botToken and chatId are required"},
+            status_code=400,
+        )
+    if not body.item:
+        return JSONResponse(content={"ok": False, "error": "item is required"}, status_code=400)
+    try:
+        if body.kind == "tweet":
+            result = await publish_tweet(body.botToken, body.chatId, body.item)
+        else:
+            result = await publish_article(body.botToken, body.chatId, body.item)
+        return {"ok": True, "result": {"messageId": result.get("message_id")}}
+    except TelegramError as e:
+        return JSONResponse(content={"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        return JSONResponse(content={"ok": False, "error": str(e)}, status_code=500)
+
+
+@app.post("/api/telegram/send-batch")
+async def api_telegram_send_batch(body: TelegramBatchRequest):
+    """Publish multiple items sequentially with a 1.2s delay (rate-limit safe)."""
+    from src.telegram_publisher import publish_batch
+    if not body.botToken.strip() or not body.chatId.strip():
+        return JSONResponse(
+            content={"ok": False, "error": "botToken and chatId are required"},
+            status_code=400,
+        )
+    if not body.items:
+        return JSONResponse(content={"ok": False, "error": "items is required"}, status_code=400)
+    try:
+        summary = await publish_batch(body.botToken, body.chatId, body.items, kind=body.kind)
+        return {"ok": True, **summary}
+    except Exception as e:
+        return JSONResponse(content={"ok": False, "error": str(e)}, status_code=500)
+
+
 # ── Entry point ───────────────────────────────────────────────────────────────
 if __name__ == "__main__":
     import uvicorn
