@@ -5,7 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Article, API_SOURCES } from "@/lib/types";
-import { ExternalLink, Calendar, Languages, RotateCcw, Loader2, Copy, Check, Expand } from "lucide-react";
+import { ExternalLink, Calendar, Languages, RotateCcw, Loader2, Copy, Check, Expand, Globe } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { useSettingsContext } from "@/contexts/settings-context";
 import { TranslationEntry } from "@/app/page";
@@ -108,6 +108,15 @@ export function NewsCard({ article, globalTranslation, globalRewrite, onExpand }
     setTimeout(() => setCopied(false), 2000);
   };
 
+  // Extract domain from article URL for display
+  const sourceDomain = (() => {
+    try {
+      return new URL(article.url).hostname.replace(/^www\./, "");
+    } catch {
+      return "";
+    }
+  })();
+
   return (
     <Card className={`group overflow-hidden hover:shadow-lg transition-all duration-300 hover:border-primary/30 flex flex-col h-full cursor-pointer ${
       isShowingTranslation ? "ring-1 ring-primary/20" : isShowingRewrite ? "ring-1 ring-purple-400/30" : ""
@@ -115,7 +124,7 @@ export function NewsCard({ article, globalTranslation, globalRewrite, onExpand }
       onClick={() => onExpand?.(article)}
     >
       {article.imageUrl && (
-        <div className="relative h-48 overflow-hidden bg-muted">
+        <div className="relative h-36 sm:h-48 overflow-hidden bg-muted">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={article.imageUrl}
@@ -150,7 +159,7 @@ export function NewsCard({ article, globalTranslation, globalRewrite, onExpand }
           )}
         </div>
       )}
-      <CardContent className="flex flex-col flex-1 p-4">
+      <CardContent className="flex flex-col flex-1 p-3 sm:p-4">
         {!article.imageUrl && (
           <div className="mb-2 flex items-center gap-1.5 flex-wrap">
             <Badge
@@ -177,6 +186,7 @@ export function NewsCard({ article, globalTranslation, globalRewrite, onExpand }
           target="_blank"
           rel="noopener noreferrer"
           className="group/link"
+          onClick={(e) => e.stopPropagation()}
         >
           <h3 className="font-semibold text-sm leading-tight mb-2 line-clamp-2 group-hover/link:text-primary transition-colors">
             {displayTitle}
@@ -187,22 +197,35 @@ export function NewsCard({ article, globalTranslation, globalRewrite, onExpand }
           {displayDesc}
         </p>
 
+        {/* Source info row */}
+        <div className="flex items-center gap-2 mb-2 p-2 rounded-lg bg-muted/50 border border-border/40">
+          <div className="flex items-center justify-center h-7 w-7 rounded-md shrink-0" style={{ backgroundColor: sourceInfo.color + "20" }}>
+            <Globe className="h-3.5 w-3.5" style={{ color: sourceInfo.color }} />
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-semibold truncate leading-tight">{article.source}</p>
+            <p className="text-[10px] text-muted-foreground truncate">
+              {sourceDomain} · via {sourceInfo.name}
+            </p>
+          </div>
+        </div>
+
+        {/* Footer */}
         <div className="flex items-center justify-between mt-auto pt-2 border-t border-border/50">
-          <div className="flex items-center gap-3 text-xs text-muted-foreground">
-            <span className="font-medium truncate max-w-[120px]">{article.source}</span>
-            <span className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5 sm:gap-3 text-[10px] sm:text-xs text-muted-foreground min-w-0">
+            <span className="flex items-center gap-1 shrink-0">
               <Calendar className="h-3 w-3" />
-              {timeAgo}
+              <span className="truncate max-w-[80px] sm:max-w-none">{timeAgo}</span>
             </span>
           </div>
-          <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+          <div className="flex items-center gap-0.5 sm:gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
             {/* Translate */}
             <Button
               variant="ghost"
               size="sm"
               onClick={handleTranslate}
               disabled={isTranslating}
-              className="h-6 px-1.5 text-[10px] gap-1 text-muted-foreground hover:text-primary"
+              className="h-6 px-1 sm:px-1.5 text-[10px] gap-0.5 sm:gap-1 text-muted-foreground hover:text-primary"
               title={isShowingTranslation ? "Show original" : `Translate to ${settings.translationTargetLanguage}`}
             >
               {isTranslating ? (
@@ -212,7 +235,9 @@ export function NewsCard({ article, globalTranslation, globalRewrite, onExpand }
               ) : (
                 <Languages className="h-3 w-3" />
               )}
-              {isTranslating ? "..." : showLocalTranslated && !globalTranslation ? "Orig" : settings.translationTargetLanguage.split("/")[0].split(" ")[0]}
+              <span className="hidden sm:inline">
+                {isTranslating ? "..." : showLocalTranslated && !globalTranslation ? "Orig" : settings.translationTargetLanguage.split("/")[0].split(" ")[0]}
+              </span>
             </Button>
             {/* Copy */}
             <button

@@ -279,61 +279,65 @@ export default function Home() {
       <div className="min-h-screen bg-background">
         {/* Header */}
         <header className="sticky top-0 z-50 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="flex items-center justify-between h-16">
-              <div className="flex items-center gap-3">
-                <div className="flex items-center justify-center h-9 w-9 rounded-lg bg-primary text-primary-foreground">
-                  <Globe className="h-5 w-5" />
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+            {/* Top row: logo + quick actions */}
+            <div className="flex items-center justify-between h-14 sm:h-16">
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                <div className="flex items-center justify-center h-8 w-8 sm:h-9 sm:w-9 rounded-lg bg-primary text-primary-foreground shrink-0">
+                  <Globe className="h-4 w-4 sm:h-5 sm:w-5" />
                 </div>
-                <div>
-                  <h1 className="text-lg font-bold leading-tight">{settings.dashboardName}</h1>
-                  <p className="text-xs text-muted-foreground">
-                    Tracking: {topic} · 6 news sources
+                <div className="min-w-0">
+                  <h1 className="text-sm sm:text-lg font-bold leading-tight truncate">{settings.dashboardName}</h1>
+                  <p className="text-[10px] sm:text-xs text-muted-foreground truncate">
+                    Tracking: {topic} · 6 sources
                     {isNonEnglish && ` · ${settings.translationTargetLanguage}`}
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                {/* AI Rewrite button — always visible */}
+              {/* Desktop: full buttons | Mobile: icon-only */}
+              <div className="flex items-center gap-1 sm:gap-2 shrink-0">
                 <Button
                   variant={showRewritten ? "default" : "outline"}
                   size="sm"
                   onClick={handleToggleRewrites}
                   disabled={isRewritingAll || isLoading}
-                  className="gap-1.5"
+                  className="gap-1.5 h-8 px-2 sm:px-3"
                 >
                   {isRewritingAll ? (
                     <>
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      {rewriteProgress.done}/{rewriteProgress.total}
+                      <span className="hidden sm:inline">{rewriteProgress.done}/{rewriteProgress.total}</span>
                     </>
                   ) : (
                     <>
                       <Sparkles className="h-3.5 w-3.5" />
-                      {showRewritten && rewrites.size > 0 ? "Show Original" : "AI Rewrite"}
+                      <span className="hidden sm:inline">
+                        {showRewritten && rewrites.size > 0 ? "Show Original" : "AI Rewrite"}
+                      </span>
                     </>
                   )}
                 </Button>
 
-                {/* Translate All button — always visible */}
                 <Button
                   variant={showTranslated ? "default" : "outline"}
                   size="sm"
                   onClick={handleToggleTranslations}
                   disabled={isTranslatingAll || isLoading}
-                  className="gap-1.5"
+                  className="gap-1.5 h-8 px-2 sm:px-3"
                 >
                   {isTranslatingAll ? (
                     <>
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      {translateProgress.done}/{translateProgress.total}
+                      <span className="hidden sm:inline">{translateProgress.done}/{translateProgress.total}</span>
                     </>
                   ) : (
                     <>
                       <Languages className="h-3.5 w-3.5" />
-                      {showTranslated && (showRewritten ? rewriteTranslations : translations).size > 0
-                        ? "Show Original"
-                        : `Translate → ${settings.translationTargetLanguage.split("/")[0]}`}
+                      <span className="hidden md:inline">
+                        {showTranslated && (showRewritten ? rewriteTranslations : translations).size > 0
+                          ? "Show Original"
+                          : `Translate → ${settings.translationTargetLanguage.split("/")[0]}`}
+                      </span>
                     </>
                   )}
                 </Button>
@@ -343,20 +347,20 @@ export default function Home() {
                   size="sm"
                   onClick={handleRefresh}
                   disabled={isLoading}
-                  className="gap-1.5"
+                  className="gap-1.5 h-8 px-2 sm:px-3"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
-                  Refresh
+                  <span className="hidden sm:inline">Refresh</span>
                 </Button>
                 <Link href="/twitter">
-                  <Button variant="outline" size="sm" className="gap-1.5">
+                  <Button variant="outline" size="sm" className="gap-1.5 h-8 px-2 sm:px-3">
                     <XLogo />
-                    X Feed
+                    <span className="hidden sm:inline">X Feed</span>
                   </Button>
                 </Link>
-                <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)} className="gap-1.5">
+                <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)} className="gap-1.5 h-8 px-2 sm:px-3">
                   <Settings2 className="h-3.5 w-3.5" />
-                  Settings
+                  <span className="hidden sm:inline">Settings</span>
                 </Button>
                 <ThemeToggle />
               </div>
@@ -365,7 +369,7 @@ export default function Home() {
         </header>
 
       {/* Main Content */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+      <main className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
         {/* Stats */}
         <StatsBar data={data} isLoading={isLoading} />
 
@@ -474,8 +478,8 @@ export default function Home() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t mt-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <footer className="border-t mt-8 sm:mt-12">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
           <p className="text-center text-xs text-muted-foreground">
             {settings.dashboardName} — Aggregating news from TheNewsAPI, NewsData.io, Currents API, GNews, Mediastack & RSS Feeds
           </p>

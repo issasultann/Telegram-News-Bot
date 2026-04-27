@@ -65,12 +65,12 @@ export function StatsBar({ data, isLoading }: StatsBarProps) {
     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
       {stats.map((stat) => (
         <Card key={stat.label}>
-          <CardContent className="p-4">
-            <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
-              <stat.icon className={`h-4 w-4 ${stat.color}`} />
-              {stat.label}
+          <CardContent className="p-3 sm:p-4">
+            <div className="flex items-center gap-1.5 sm:gap-2 text-[10px] sm:text-sm text-muted-foreground mb-1">
+              <stat.icon className={`h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 ${stat.color}`} />
+              <span className="truncate">{stat.label}</span>
             </div>
-            <div className="text-2xl font-bold">{stat.value}</div>
+            <div className="text-lg sm:text-2xl font-bold truncate">{stat.value}</div>
           </CardContent>
         </Card>
       ))}
@@ -86,7 +86,7 @@ export function SourceBreakdown({ data }: SourceBreakdownProps) {
   if (!data) return null;
 
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap gap-1.5 sm:gap-2">
       {Object.entries(data.meta.sourceBreakdown).map(([source, count]) => {
         const info = API_SOURCES[source as ApiSource];
         if (!info) return null;
@@ -95,7 +95,7 @@ export function SourceBreakdown({ data }: SourceBreakdownProps) {
         return (
           <div
             key={source}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border ${
+            className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-full text-[10px] sm:text-xs font-medium border ${
               hasError
                 ? "border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-400"
                 : "border-border bg-card"

@@ -84,9 +84,9 @@ export function SettingsPanel({
       />
 
       {/* Drawer */}
-      <div className="fixed right-0 top-0 z-50 h-full w-full max-w-[480px] bg-background border-l shadow-2xl flex flex-col">
+      <div className="fixed right-0 top-0 z-50 h-full w-full sm:max-w-[480px] bg-background border-l shadow-2xl flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b shrink-0">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b shrink-0">
           <div className="flex items-center gap-2.5">
             <Settings2 className="h-5 w-5 text-primary" />
             <h2 className="text-base font-semibold">Dashboard Settings</h2>
@@ -97,7 +97,7 @@ export function SettingsPanel({
         </div>
 
         {/* Scrollable body */}
-        <div className="flex-1 overflow-y-auto px-6 py-6 space-y-8">
+        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-6 space-y-6 sm:space-y-8">
 
           {/* ── General ── */}
           <section className={sectionClass}>
@@ -294,7 +294,7 @@ export function SettingsPanel({
         </div>
 
         {/* Footer */}
-        <div className="border-t px-6 py-4 flex items-center justify-between gap-3 shrink-0 bg-background">
+        <div className="border-t px-4 sm:px-6 py-3 sm:py-4 flex items-center justify-between gap-3 shrink-0 bg-background">
           <Button
             variant="ghost"
             size="sm"

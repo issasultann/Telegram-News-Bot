@@ -88,14 +88,14 @@ export function NewsModal({ article, onClose, translation, rewrite }: NewsModalP
       />
 
       {/* Modal */}
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none">
+      <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 pointer-events-none">
         <div
-          className="relative bg-background border rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto pointer-events-auto flex flex-col"
+          className="relative bg-background border-t sm:border rounded-t-2xl sm:rounded-2xl shadow-2xl w-full max-w-2xl max-h-[95vh] sm:max-h-[90vh] overflow-y-auto pointer-events-auto flex flex-col"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Hero image */}
           {article.imageUrl && (
-            <div className="relative w-full h-64 bg-muted shrink-0 rounded-t-2xl overflow-hidden">
+            <div className="relative w-full h-44 sm:h-64 bg-muted shrink-0 rounded-t-2xl overflow-hidden">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={article.imageUrl}
@@ -133,7 +133,7 @@ export function NewsModal({ article, onClose, translation, rewrite }: NewsModalP
           )}
 
           {/* Content */}
-          <div className="flex flex-col flex-1 p-6 gap-4">
+          <div className="flex flex-col flex-1 p-4 sm:p-6 gap-3 sm:gap-4">
             {/* Header row when no image */}
             {!article.imageUrl && (
               <div className="flex items-start justify-between gap-3">
@@ -161,19 +161,19 @@ export function NewsModal({ article, onClose, translation, rewrite }: NewsModalP
             )}
 
             {/* Title */}
-            <h2 className="text-xl font-bold leading-snug">{displayTitle}</h2>
+            <h2 className="text-lg sm:text-xl font-bold leading-snug">{displayTitle}</h2>
 
-            {/* Meta */}
-            <div className="flex items-center flex-wrap gap-3 text-sm text-muted-foreground">
-              <span className="font-medium text-foreground">{article.source}</span>
-              <span className="flex items-center gap-1">
-                <Calendar className="h-3.5 w-3.5" />
-                {fullDate || timeAgo}
-              </span>
-              <span className="flex items-center gap-1">
-                <Globe2 className="h-3.5 w-3.5" />
-                {article.apiSource.toUpperCase()}
-              </span>
+            {/* Source info box */}
+            <div className="flex items-center gap-3 p-3 rounded-lg bg-muted/50 border border-border/40">
+              <div className="flex items-center justify-center h-9 w-9 rounded-lg shrink-0" style={{ backgroundColor: sourceInfo.color + "20" }}>
+                <Globe2 className="h-4 w-4" style={{ color: sourceInfo.color }} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-semibold truncate">{article.source}</p>
+                <p className="text-xs text-muted-foreground truncate">
+                  via {sourceInfo.name} · {fullDate || timeAgo}
+                </p>
+              </div>
             </div>
 
             {/* Description */}
@@ -206,7 +206,7 @@ export function NewsModal({ article, onClose, translation, rewrite }: NewsModalP
             )}
 
             {/* Actions */}
-            <div className="flex gap-2 pt-2 border-t mt-auto">
+            <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t mt-auto">
               <Button
                 variant="outline"
                 size="sm"

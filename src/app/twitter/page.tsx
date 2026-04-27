@@ -202,67 +202,66 @@ function TwitterPageContent() {
       <div className="min-h-screen bg-background">
         {/* Header */}
         <header className="sticky top-0 z-50 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="flex items-center justify-between h-16 gap-4">
-              <div className="flex items-center gap-3">
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+            <div className="flex items-center justify-between h-14 sm:h-16 gap-2 sm:gap-4">
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                 <Link href="/">
-                  <Button variant="ghost" size="sm" className="gap-1.5 text-muted-foreground hover:text-foreground">
+                  <Button variant="ghost" size="sm" className="gap-1 sm:gap-1.5 text-muted-foreground hover:text-foreground h-8 px-2 sm:px-3">
                     <ArrowLeft className="h-4 w-4" />
-                    Dashboard
+                    <span className="hidden sm:inline">Dashboard</span>
                   </Button>
                 </Link>
-                <div className="h-5 w-px bg-border" />
-                <div className="flex items-center gap-2.5">
-                  <div className="h-8 w-8 rounded-lg bg-sky-500/15 flex items-center justify-center shrink-0">
-                    {/* X logo */}
-                    <svg className="h-4 w-4 text-sky-500" viewBox="0 0 24 24" fill="currentColor">
+                <div className="h-5 w-px bg-border hidden sm:block" />
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="h-7 w-7 sm:h-8 sm:w-8 rounded-lg bg-sky-500/15 flex items-center justify-center shrink-0">
+                    <svg className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-sky-500" viewBox="0 0 24 24" fill="currentColor">
                       <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
                     </svg>
                   </div>
-                  <div>
-                    <h1 className="text-base font-bold leading-tight">X / Twitter Feed</h1>
-                    <p className="text-xs text-muted-foreground">
-                      {hashtags.length} hashtag{hashtags.length !== 1 ? "s" : ""} tracked
+                  <div className="min-w-0">
+                    <h1 className="text-sm sm:text-base font-bold leading-tight truncate">X / Twitter Feed</h1>
+                    <p className="text-[10px] sm:text-xs text-muted-foreground truncate">
+                      {hashtags.length} tag{hashtags.length !== 1 ? "s" : ""}
                       {totalTweets > 0 && ` · ${totalTweets} posts`}
                     </p>
                   </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                {/* Translate all — always visible */}
+              <div className="flex items-center gap-1 sm:gap-2 shrink-0">
                 <Button
                   variant={showTranslated ? "default" : "outline"}
                   size="sm"
                   onClick={handleTranslateAll}
                   disabled={isTranslatingAll || isLoading || filteredTweets.length === 0}
-                  className="gap-1.5"
+                  className="gap-1.5 h-8 px-2 sm:px-3"
                 >
                   {isTranslatingAll ? (
                     <>
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      {translateProgress.done}/{translateProgress.total}
+                      <span className="hidden sm:inline">{translateProgress.done}/{translateProgress.total}</span>
                     </>
                   ) : (
                     <>
                       <Languages className="h-3.5 w-3.5" />
-                      {showTranslated && translations.size > 0
-                        ? "Show Original"
-                        : `Translate → ${settings.translationTargetLanguage.split("/")[0]}`}
+                      <span className="hidden md:inline">
+                        {showTranslated && translations.size > 0
+                          ? "Show Original"
+                          : `Translate → ${settings.translationTargetLanguage.split("/")[0]}`}
+                      </span>
                     </>
                   )}
                 </Button>
 
-                {/* Refresh — uses isValidating so it works on re-fetches too */}
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => { setTranslations(new Map()); setShowTranslated(false); mutate(undefined, { revalidate: true }); }}
                   disabled={isValidating}
-                  className="gap-1.5"
+                  className="gap-1.5 h-8 px-2 sm:px-3"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${isValidating ? "animate-spin" : ""}`} />
-                  Refresh
+                  <span className="hidden sm:inline">Refresh</span>
                 </Button>
                 <ThemeToggle />
               </div>
@@ -270,7 +269,7 @@ function TwitterPageContent() {
           </div>
         </header>
 
-        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        <main className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
 
           {/* Translation language hint */}
           {showTranslated && translations.size > 0 && (
