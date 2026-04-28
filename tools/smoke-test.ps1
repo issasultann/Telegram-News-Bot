@@ -70,7 +70,7 @@ Invoke-Test "GET /twitter"                  "$BASE/twitter"   "GET" $null 200 "h
 Invoke-Test "GET /telegram"                 "$BASE/telegram"  "GET" $null 200 "Telegram"
 
 # Existing endpoints (regression check)
-Invoke-Test "GET /api/news?topic=test"      "$BASE/api/news?topic=test"  "GET" $null 200 "results"
+Invoke-Test "GET /api/news?topic=test"      "$BASE/api/news?topic=test"  "GET" $null 200 "articles"
 
 # Telegram endpoint validation
 Invoke-Test "POST /me empty body"           "$BASE/api/telegram/me"        "POST" '{}' 400 "bot token"
