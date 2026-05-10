@@ -83,6 +83,17 @@ class ChannelEditCatCD(CallbackData, prefix="checatcd"):
     tid: int   # Topic.id; 0 = clear category
 
 
+class RoutingRuleCD(CallbackData, prefix="rr"):
+    action: str  # menu | add | delete | pick_src | pick_dst
+    rid: int = 0      # RoutingRule.id for delete
+    src_tid: int = 0  # source topic id (carry through add flow)
+
+
+class TypeCategoryCD(CallbackData, prefix="typcat"):
+    context: str  # channel_add | channel_edit | source_add | routing_src | routing_dst
+    ref_id: int = 0   # Channel.id for channel_edit; src_tid for routing_dst
+
+
 # ── Settings main menu ─────────────────────────────────────────────────────────
 
 def build_settings_menu(lang: str = "fa") -> InlineKeyboardMarkup:
@@ -98,6 +109,7 @@ def build_settings_menu(lang: str = "fa") -> InlineKeyboardMarkup:
         [btn("btn_channels_cfg", "channels")],
         [btn("btn_sources_cfg", "sources")],
         [btn("btn_topics_cfg", "topics")],
+        [btn("btn_routing_rules", "routing_rules")],
         [btn("btn_dup_threshold", "threshold")],
         [btn("btn_log_channel", "log_channel")],
         [btn("btn_scheduler_interval", "interval")],
@@ -247,31 +259,25 @@ def build_watermark_menu(channel, lang: str = "fa") -> InlineKeyboardMarkup:
 
 def build_category_picker_for_channel(topics: list, lang: str = "fa") -> InlineKeyboardMarkup:
     """Inline topic keyboard shown during channel add/edit — category step."""
-    rows = [[InlineKeyboardButton(
-        text=t("btn_skip", lang),
-        callback_data=ChannelCategoryCD(tid=0).pack(),
-    )]]
+    rows = [
+        [InlineKeyboardButton(text=t("btn_skip", lang), callback_data=ChannelCategoryCD(tid=0).pack())],
+        [InlineKeyboardButton(text=t("btn_type_category", lang), callback_data=TypeCategoryCD(context="channel_add").pack())],
+    ]
     for tp in topics:
         name = tp.name_fa if lang == "fa" else tp.name_en
-        rows.append([InlineKeyboardButton(
-            text=name,
-            callback_data=ChannelCategoryCD(tid=tp.id).pack(),
-        )])
+        rows.append([InlineKeyboardButton(text=name, callback_data=ChannelCategoryCD(tid=tp.id).pack())])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def build_category_picker_for_source(topics: list, lang: str = "fa") -> InlineKeyboardMarkup:
     """Inline topic keyboard shown during source add — category step."""
-    rows = [[InlineKeyboardButton(
-        text=t("btn_skip", lang),
-        callback_data=SourceCategoryCD(tid=0).pack(),
-    )]]
+    rows = [
+        [InlineKeyboardButton(text=t("btn_skip", lang), callback_data=SourceCategoryCD(tid=0).pack())],
+        [InlineKeyboardButton(text=t("btn_type_category", lang), callback_data=TypeCategoryCD(context="source_add").pack())],
+    ]
     for tp in topics:
         name = tp.name_fa if lang == "fa" else tp.name_en
-        rows.append([InlineKeyboardButton(
-            text=name,
-            callback_data=SourceCategoryCD(tid=tp.id).pack(),
-        )])
+        rows.append([InlineKeyboardButton(text=name, callback_data=SourceCategoryCD(tid=tp.id).pack())])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -319,16 +325,61 @@ def build_channel_edit_menu(channel, topics: list, lang: str = "fa") -> InlineKe
 
 def build_edit_channel_category(topics: list, cid: int, lang: str = "fa") -> InlineKeyboardMarkup:
     """Category picker during channel edit (uses ChannelEditCatCD)."""
-    rows = [[InlineKeyboardButton(
-        text=t("btn_skip", lang),
-        callback_data=ChannelEditCatCD(cid=cid, tid=0).pack(),
-    )]]
+    rows = [
+        [InlineKeyboardButton(text=t("btn_skip", lang), callback_data=ChannelEditCatCD(cid=cid, tid=0).pack())],
+        [InlineKeyboardButton(text=t("btn_type_category", lang), callback_data=TypeCategoryCD(context="channel_edit", ref_id=cid).pack())],
+    ]
     for tp in topics:
         name = tp.name_fa if lang == "fa" else tp.name_en
+        rows.append([InlineKeyboardButton(text=name, callback_data=ChannelEditCatCD(cid=cid, tid=tp.id).pack())])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def build_routing_rules_list(rules: list, topics: list, lang: str = "fa") -> InlineKeyboardMarkup:
+    """List all routing rules with delete buttons + Add Rule button."""
+    def topic_name(tid: int) -> str:
+        for tp in topics:
+            if tp.id == tid:
+                return tp.name_fa if lang == "fa" else tp.name_en
+        return str(tid)
+
+    rows = []
+    for rule in rules:
+        src = topic_name(rule.source_topic_id)
+        dst = topic_name(rule.target_channel_category_id)
         rows.append([InlineKeyboardButton(
-            text=name,
-            callback_data=ChannelEditCatCD(cid=cid, tid=tp.id).pack(),
+            text=f"🗑 {src} → {dst}",
+            callback_data=RoutingRuleCD(action="delete", rid=rule.id).pack(),
         )])
+    rows.append([InlineKeyboardButton(
+        text=t("btn_add_routing_rule", lang),
+        callback_data=RoutingRuleCD(action="add").pack(),
+    )])
+    rows.append([InlineKeyboardButton(
+        text=t("btn_back", lang),
+        callback_data=SettingsCD(action="settings").pack(),
+    )])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def build_routing_topic_picker(topics: list, context: str, lang: str = "fa", src_tid: int = 0) -> InlineKeyboardMarkup:
+    """Pick a topic for routing rule creation (source or destination step)."""
+    rows = []
+    for tp in topics:
+        name = tp.name_fa if lang == "fa" else tp.name_en
+        if context == "routing_src":
+            cd = RoutingRuleCD(action="pick_src", src_tid=tp.id).pack()
+        else:
+            cd = RoutingRuleCD(action="pick_dst", src_tid=src_tid, rid=tp.id).pack()
+        rows.append([InlineKeyboardButton(text=name, callback_data=cd)])
+    rows.append([InlineKeyboardButton(
+        text=t("btn_type_category", lang),
+        callback_data=TypeCategoryCD(context=context, ref_id=src_tid).pack(),
+    )])
+    rows.append([InlineKeyboardButton(
+        text=t("btn_back", lang),
+        callback_data=RoutingRuleCD(action="menu").pack(),
+    )])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 

@@ -14,7 +14,7 @@ from src.db import Channel, Source, Topic, User
 from src.i18n import t
 from src.keyboards.settings import (
     SettingsCD, SourceCRUDCD, SourceCategoryCD, SourceTypeSelectCD,
-    TargetChPickCD,
+    TargetChPickCD, TypeCategoryCD,
     build_category_picker_for_source, build_sources_list,
     build_confirm_delete, build_source_type_selector,
     build_target_channels_picker,
@@ -29,8 +29,9 @@ class SourceState(StatesGroup):
     add_language = State()
     add_filters = State()
     add_prompt = State()
-    add_category = State()         # waits for SourceCategoryCD callback
-    add_target_channels = State()  # waits for TargetChPickCD callbacks
+    add_category = State()          # waits for SourceCategoryCD callback
+    add_type_category = State()     # user typing a new category name
+    add_target_channels = State()   # waits for TargetChPickCD callbacks
 
 
 async def show_sources_menu(callback: CallbackQuery, user: User, session: AsyncSession, state: FSMContext):
@@ -120,6 +121,58 @@ async def handle_source_prompt(message: Message, state: FSMContext, db_user: Use
     topics = result.scalars().all()
     kb = build_category_picker_for_source(list(topics), lang)
     await message.answer(t("source_add_category", lang), reply_markup=kb)
+
+
+@router.callback_query(TypeCategoryCD.filter(F.context == "source_add"))
+async def cb_type_category_source(
+    callback: CallbackQuery,
+    state: FSMContext,
+    db_user: User,
+):
+    if not db_user:
+        await callback.answer()
+        return
+    data = await state.get_data()
+    if not data.get("src_type"):
+        await callback.answer()
+        return
+    await state.set_state(SourceState.add_type_category)
+    await callback.message.answer(t("type_category_prompt", db_user.lang))
+    await callback.answer()
+
+
+@router.message(SourceState.add_type_category)
+async def handle_type_category_source(
+    message: Message,
+    state: FSMContext,
+    db_user: User,
+    session: AsyncSession,
+):
+    lang = db_user.lang
+    name = message.text.strip()
+    result = await session.execute(select(Topic))
+    topics = result.scalars().all()
+    topic = None
+    for tp in topics:
+        if tp.name_en.lower() == name.lower() or tp.name_fa == name:
+            topic = tp
+            break
+    if not topic:
+        topic = Topic(name_en=name, name_fa=name)
+        session.add(topic)
+        await session.commit()
+        await session.refresh(topic)
+    await message.answer(t("category_created", lang, name=name))
+    await state.update_data(src_category_id=topic.id, src_target_cids=[])
+    await state.set_state(SourceState.add_target_channels)
+    ch_result = await session.execute(select(Channel).where(Channel.active == True))
+    channels = ch_result.scalars().all()
+    if not channels:
+        await message.answer(t("no_channels_for_routing", lang))
+        await _finalize_source(message, state, db_user, session)
+        return
+    kb = build_target_channels_picker(list(channels), [], lang)
+    await message.answer(t("source_add_target_channels", lang), reply_markup=kb)
 
 
 @router.callback_query(SourceCategoryCD.filter())

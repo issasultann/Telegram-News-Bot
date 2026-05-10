@@ -50,6 +50,7 @@ def _build_dispatcher() -> Dispatcher:
     from src.handlers.settings import router as settings_router
     from src.handlers.statistics import router as stats_router
     from src.handlers.channel_source import router as channel_source_router
+    from src.handlers.routing import router as routing_router
 
     dp.include_router(start_router)
     dp.include_router(review_router)
@@ -58,6 +59,7 @@ def _build_dispatcher() -> Dispatcher:
     dp.include_router(settings_router)
     dp.include_router(stats_router)
     dp.include_router(channel_source_router)
+    dp.include_router(routing_router)
 
     return dp
 

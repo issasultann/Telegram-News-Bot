@@ -15,7 +15,7 @@ from src.db import Channel, Topic, User
 from src.i18n import t
 from src.keyboards.settings import (
     ChannelCRUDCD, ChannelCategoryCD, ChannelEditCatCD, ChannelEditFieldCD,
-    SettingsCD, WatermarkCD,
+    SettingsCD, TypeCategoryCD, WatermarkCD,
     build_category_picker_for_channel, build_channel_edit_menu,
     build_channels_list, build_confirm_delete, build_edit_channel_category,
     build_watermark_menu,
@@ -35,6 +35,7 @@ class ChannelState(StatesGroup):
     add_mid_emoji = State()
     add_end_emoji = State()
     add_category = State()      # waits for ChannelCategoryCD callback
+    add_type_category = State()      # user typing a new category name (add flow)
     upload_watermark = State()
     # ── Edit states ──────────────────────────────────────────────────────────
     edit_name = State()
@@ -43,6 +44,7 @@ class ChannelState(StatesGroup):
     edit_emoji1 = State()
     edit_emoji2 = State()
     edit_emoji3 = State()
+    edit_type_category = State()     # user typing a new category name (edit flow)
 
 
 async def show_channels_menu(callback: CallbackQuery, user: User, session: AsyncSession):
@@ -164,6 +166,107 @@ async def cb_channel_category_pick(
     await state.clear()
     await callback.message.answer(t("channel_saved", lang, name=data["ch_name"]), parse_mode="HTML")
     await callback.answer()
+
+
+# ── Type-a-category handlers (channel contexts) ───────────────────────────────────
+
+async def _get_or_create_topic(session: AsyncSession, name: str) -> Topic:
+    name = name.strip()
+    result = await session.execute(select(Topic))
+    topics = result.scalars().all()
+    for tp in topics:
+        if tp.name_en.lower() == name.lower() or tp.name_fa == name:
+            return tp
+    tp = Topic(name_en=name, name_fa=name)
+    session.add(tp)
+    await session.commit()
+    await session.refresh(tp)
+    return tp
+
+
+@router.callback_query(TypeCategoryCD.filter(F.context == "channel_add"))
+async def cb_type_category_channel_add(
+    callback: CallbackQuery,
+    state: FSMContext,
+    db_user: User,
+):
+    if not db_user:
+        await callback.answer()
+        return
+    await state.set_state(ChannelState.add_type_category)
+    await callback.message.answer(t("type_category_prompt", db_user.lang))
+    await callback.answer()
+
+
+@router.message(ChannelState.add_type_category)
+async def handle_type_category_channel_add(
+    message: Message,
+    state: FSMContext,
+    db_user: User,
+    session: AsyncSession,
+):
+    lang = db_user.lang
+    data = await state.get_data()
+    if not data.get("ch_name"):
+        await state.clear()
+        return
+    name = message.text.strip()
+    topic = await _get_or_create_topic(session, name)
+    await message.answer(t("category_created", lang, name=name))
+    channel = Channel(
+        name=data["ch_name"],
+        tag=data["ch_tag"],
+        signature=data.get("ch_sig", ""),
+        first_emoji=data.get("ch_first_emoji", ""),
+        mid_emoji=data.get("ch_mid_emoji", ""),
+        end_emoji=data.get("ch_end_emoji", ""),
+        category_id=topic.id,
+        active=True,
+    )
+    session.add(channel)
+    await session.commit()
+    await state.clear()
+    await message.answer(t("channel_saved", lang, name=data["ch_name"]), parse_mode="HTML")
+
+
+@router.callback_query(TypeCategoryCD.filter(F.context == "channel_edit"))
+async def cb_type_category_channel_edit(
+    callback: CallbackQuery,
+    callback_data: TypeCategoryCD,
+    state: FSMContext,
+    db_user: User,
+):
+    if not db_user:
+        await callback.answer()
+        return
+    await state.update_data(edit_channel_id=callback_data.ref_id)
+    await state.set_state(ChannelState.edit_type_category)
+    await callback.message.answer(t("type_category_prompt", db_user.lang))
+    await callback.answer()
+
+
+@router.message(ChannelState.edit_type_category)
+async def handle_type_category_channel_edit(
+    message: Message,
+    state: FSMContext,
+    db_user: User,
+    session: AsyncSession,
+):
+    lang = db_user.lang
+    data = await state.get_data()
+    cid = data.get("edit_channel_id")
+    name = message.text.strip()
+    topic = await _get_or_create_topic(session, name)
+    await message.answer(t("category_created", lang, name=name))
+    result = await session.execute(select(Channel).where(Channel.id == cid))
+    ch = result.scalar_one_or_none()
+    if ch:
+        ch.category_id = topic.id
+        await session.commit()
+        await state.clear()
+        await _show_edit_menu_after_save(message, ch, session, lang)
+    else:
+        await state.clear()
 
 
 # ── Channel edit ───────────────────────────────────────────────────────────────

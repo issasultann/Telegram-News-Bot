@@ -140,6 +140,20 @@ class Setting(Base):
     value = Column(Text, default="")
 
 
+class RoutingRule(Base):
+    """Maps a source topic → destination channel category for auto-routing.
+
+    When an item's topic_ids contains source_topic_id, it is automatically
+    published to all channels whose category_id == target_channel_category_id.
+    """
+    __tablename__ = "routing_rules"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    source_topic_id = Column(Integer, ForeignKey("topics.id"), nullable=False)
+    target_channel_category_id = Column(Integer, ForeignKey("topics.id"), nullable=False)
+    active = Column(Boolean, default=True)
+
+
 # ── Session helpers ────────────────────────────────────────────────────────────
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:

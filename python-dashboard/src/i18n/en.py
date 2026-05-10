@@ -201,6 +201,23 @@ STRINGS: dict[str, str] = {
     # ── Auto-routing ───────────────────────────────────────────────────────────
     "routing_auto": "🎯 Auto-route → {channels}",
 
+    # ── Routing Rules ──────────────────────────────────────────────────────────
+    "btn_routing_rules": "🔀 Routing Rules",
+    "routing_rules_menu": "🔀 <b>Routing Rules</b>\n\nDefine: <i>news category</i> → <i>channel category</i>\n\nWhen an item's topic matches a rule, it auto-posts to all channels in that category.\n\n{rules}",
+    "routing_no_rules": "No rules defined yet.",
+    "routing_rule_item": "• {src} → {dst}",
+    "btn_add_routing_rule": "➕ Add Rule",
+    "routing_pick_source_topic": "Step 1/2 — Pick the <b>source topic</b> (news category to match):",
+    "routing_pick_target_category": "Step 2/2 — Pick the <b>target channel category</b> (channels in this category will receive the post):",
+    "routing_rule_saved": "✅ Rule saved: {src} → {dst}",
+    "routing_rule_deleted": "🗑 Routing rule deleted.",
+    "routing_rule_exists": "⚠️ This rule already exists.",
+
+    # ── Type-a-category ────────────────────────────────────────────────────────
+    "btn_type_category": "✏️ Type category name",
+    "type_category_prompt": "Type the category name (it will be created if new):",
+    "category_created": "✅ Category '{name}' created.",
+
     # ── Topics ─────────────────────────────────────────────────────────────────
     "topics_menu": "🏷 <b>Topics</b>",
     "no_topics": "No topics defined.",

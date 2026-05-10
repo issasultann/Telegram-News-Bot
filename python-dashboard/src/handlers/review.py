@@ -881,6 +881,51 @@ async def cb_approve(
                     await _advance_to_next(bot, callback.from_user.id, db_user, session, state, callback.message)
                     return
 
+    # ── Check topic-based routing rules ───────────────────────────────────────
+    if item:
+        from src.db import RoutingRule
+        item_topic_ids: list[int] = []
+        try:
+            raw = item.topic_ids or "[]"
+            item_topic_ids = [int(x) for x in raw.strip("|").split("|") if x.strip().isdigit()]
+        except Exception:
+            pass
+        if item_topic_ids:
+            rules_res = await session.execute(
+                select(RoutingRule).where(RoutingRule.active == True)
+            )
+            rules = rules_res.scalars().all()
+            matched_cat_ids = {
+                r.target_channel_category_id
+                for r in rules
+                if r.source_topic_id in item_topic_ids
+            }
+            if matched_cat_ids:
+                all_channels = await _get_user_channels(db_user, session)
+                routed = [c for c in all_channels if getattr(c, "category_id", None) in matched_cat_ids]
+                if routed:
+                    await callback.answer()
+                    links = await _publish_to_channels(bot, item, routed, no_media=False)
+                    item.status = "published"
+                    item.reviewed_by = db_user.chat_id
+                    await session.commit()
+                    log_ch = await get_setting(session, "log_channel_id")
+                    ch_names = ", ".join(c.tag for c in routed)
+                    await log_event(
+                        session, db_user.chat_id, db_user.username,
+                        f"Topic-routed → {ch_names}", item.url or "", bot, log_ch or None,
+                    )
+                    result_text = "\n".join(links) if links else t("routing_auto", lang, channels=ch_names)
+                    try:
+                        await callback.message.edit_text(
+                            result_text + f"\n\n{t('loading_next', lang)}", parse_mode="HTML"
+                        )
+                    except Exception:
+                        await callback.message.answer(result_text, parse_mode="HTML")
+                    await asyncio.sleep(1.5)
+                    await _advance_to_next(bot, callback.from_user.id, db_user, session, state, callback.message)
+                    return
+
     # ── Normal flow: show channel picker ──────────────────────────────────────
     await state.update_data(pending_item_id=callback_data.iid, no_media=0)
     channels = await _get_user_channels(db_user, session)
