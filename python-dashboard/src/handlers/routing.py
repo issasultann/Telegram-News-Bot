@@ -166,18 +166,28 @@ async def cb_routing_pick_dst(
     src_tid = callback_data.src_tid
     dst_tid = callback_data.rid  # rid carries the target topic id
 
-    await _save_routing_rule(callback, src_tid, dst_tid, db_user, session, lang)
+    saved = await _save_routing_rule_db(src_tid, dst_tid, session)
+    if not saved:
+        await callback.answer(t("routing_rule_exists", lang), show_alert=True)
+        return
+    topics_res = await session.execute(select(Topic))
+    topics = topics_res.scalars().all()
+    def _tname(tid):
+        for tp in topics:
+            if tp.id == tid:
+                return tp.name_fa if lang == "fa" else tp.name_en
+        return str(tid)
+    await callback.answer(t("routing_rule_saved", lang, src=_tname(src_tid), dst=_tname(dst_tid)), show_alert=True)
+    await _show_routing_menu(callback, db_user, session)
     await state.clear()
 
 
-async def _save_routing_rule(
-    callback: CallbackQuery,
+async def _save_routing_rule_db(
     src_tid: int,
     dst_tid: int,
-    db_user: User,
     session: AsyncSession,
-    lang: str,
-):
+) -> bool:
+    """Save rule to DB. Returns True if saved, False if duplicate."""
     existing = await session.execute(
         select(RoutingRule).where(
             RoutingRule.source_topic_id == src_tid,
@@ -186,24 +196,11 @@ async def _save_routing_rule(
         )
     )
     if existing.scalar_one_or_none():
-        await callback.answer(t("routing_rule_exists", lang), show_alert=True)
-        return
-
+        return False
     rule = RoutingRule(source_topic_id=src_tid, target_channel_category_id=dst_tid, active=True)
     session.add(rule)
     await session.commit()
-
-    topics_res = await session.execute(select(Topic))
-    topics = topics_res.scalars().all()
-
-    def tname(tid):
-        for tp in topics:
-            if tp.id == tid:
-                return tp.name_fa if lang == "fa" else tp.name_en
-        return str(tid)
-
-    await callback.answer(t("routing_rule_saved", lang, src=tname(src_tid), dst=tname(dst_tid)), show_alert=True)
-    await _show_routing_menu(callback, db_user, session)
+    return True
 
 
 # ── Delete rule ────────────────────────────────────────────────────────────────
@@ -292,10 +289,17 @@ async def handle_type_category_routing_dst(
     await message.answer(t("category_created", lang, name=name))
     data = await state.get_data()
     src_tid = data.get("routing_src_tid", 0)
-
-    class _FakeCallback:
-        async def answer(self, *a, **kw): pass
-        message = message
-
-    await _save_routing_rule(_FakeCallback(), src_tid, topic.id, db_user, session, lang)
+    saved = await _save_routing_rule_db(src_tid, topic.id, session)
+    if not saved:
+        await message.answer(t("routing_rule_exists", lang))
+    else:
+        topics_res = await session.execute(select(Topic))
+        topics = topics_res.scalars().all()
+        def _tname(tid):
+            for tp in topics:
+                if tp.id == tid:
+                    return tp.name_fa if lang == "fa" else tp.name_en
+            return str(tid)
+        await message.answer(t("routing_rule_saved", lang, src=_tname(src_tid), dst=_tname(topic.id)))
     await state.clear()
+    await _show_routing_menu(message, db_user, session)

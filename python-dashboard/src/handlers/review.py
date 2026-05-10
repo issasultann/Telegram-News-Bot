@@ -884,12 +884,8 @@ async def cb_approve(
     # ── Check topic-based routing rules ───────────────────────────────────────
     if item:
         from src.db import RoutingRule
-        item_topic_ids: list[int] = []
-        try:
-            raw = item.topic_ids or "[]"
-            item_topic_ids = [int(x) for x in raw.strip("|").split("|") if x.strip().isdigit()]
-        except Exception:
-            pass
+        from src.classifier import decode_topic_ids
+        item_topic_ids = decode_topic_ids(item.topic_ids or "")
         if item_topic_ids:
             rules_res = await session.execute(
                 select(RoutingRule).where(RoutingRule.active == True)
