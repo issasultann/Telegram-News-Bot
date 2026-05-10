@@ -1,0 +1,7 @@
+# Pin Python 3.12 — Groq SDK + pydantic break on Python 3.14.
+# Default Nixpacks Python provider handles pip + venv + requirements.txt.
+[phases.setup]
+nixPkgs = ["python312", "python312Packages.pip", "python312Packages.virtualenv", "gcc"]
+
+[start]
+cmd = "uvicorn main:app --host 0.0.0.0 --port $PORT"

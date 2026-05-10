@@ -4,6 +4,7 @@ import asyncio
 import logging
 import re
 import json
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Query
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,7 +19,30 @@ logging_level = os.getenv("LOG_LEVEL", "INFO").upper()
 logging.basicConfig(level=getattr(logging, logging_level, logging.INFO),
                     format="%(asctime)s %(name)s %(levelname)s %(message)s")
 
-app = FastAPI(title="Iran News Dashboard API")
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Startup: init DB, start bot, start scheduler. Shutdown: stop both."""
+    from src.db import init_db
+    from bot import start_bot, stop_bot
+    from scheduler import start_scheduler_async, stop_scheduler
+
+    await init_db()
+    logger.info("Database initialised")
+
+    await start_bot()
+    await start_scheduler_async()
+
+    yield
+
+    await stop_bot()
+    stop_scheduler()
+    logger.info("Shutdown complete")
+
+
+app = FastAPI(title="Iran News Dashboard API", lifespan=lifespan)
 
 # Allow Next.js (local dev + Railway deployment) to call this backend
 FRONTEND_URL = os.getenv("FRONTEND_URL", "")
@@ -32,6 +56,19 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# ── Routes: Health check ─────────────────────────────────────────────────────
+@app.get("/healthz")
+async def healthz():
+    """Fast liveness probe for Railway/Render. Returns instantly."""
+    return {"status": "ok"}
+
+
+@app.get("/")
+async def root():
+    """Root path returns minimal status. Useful for browser smoke-tests."""
+    return {"app": "iran-news-bot", "status": "running"}
 
 
 # ── Routes: API — News ───────────────────────────────────────────────────────

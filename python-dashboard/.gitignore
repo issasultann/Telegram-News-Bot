@@ -8,3 +8,18 @@ _test_quick.py
 *.egg-info/
 dist/
 build/
+
+# Local SQLite — Railway uses its own persistent volume / Postgres
+bot.db
+bot.db-journal
+*.sqlite
+*.sqlite3
+
+# Local HTML/PDF debug dumps
+*.html
+_plan*.txt
+
+# Local log/debug files
+*.log
+_up*.log
+progress.txt
