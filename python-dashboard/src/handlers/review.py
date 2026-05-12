@@ -681,7 +681,12 @@ async def cb_rewrite_formal(
         await callback.message.answer(t("rewrite_error", db_user.lang, error=str(e)))
         return
 
-    await _send_review_card(bot, callback.from_user.id, item, db_user, callback.message)
+    data2 = await state.get_data()
+    await _send_review_card(
+        bot, callback.from_user.id, item, db_user, callback.message,
+        source_filter=data2.get("source_filter", "all"),
+        topic_filter=int(data2.get("topic_filter", 0)),
+    )
     await state.set_state(ReviewState.viewing)
 
 
@@ -731,8 +736,13 @@ async def handle_custom_rewrite_prompt(
         await message.answer(t("rewrite_error", lang, error=str(e)))
         return
 
+    data2 = await state.get_data()
     await state.set_state(ReviewState.viewing)
-    await _send_review_card(bot, message.from_user.id, item, db_user)
+    await _send_review_card(
+        bot, message.from_user.id, item, db_user,
+        source_filter=data2.get("source_filter", "all"),
+        topic_filter=int(data2.get("topic_filter", 0)),
+    )
 
 
 async def _ai_rewrite(title: str, text: str, mode: str, user: User, session: AsyncSession, custom_prompt: str = "") -> str:
