@@ -57,7 +57,7 @@ async def _run_fetch(session: AsyncSession) -> None:
     source_prompt_map: dict[int, str] = {
         s.id: s.custom_prompt for s in sources if s.custom_prompt and s.custom_prompt.strip()
     }
-    prompt_budget = 5  # max AI prompt calls per cycle (cost control)
+    prompt_budget = 9999  # apply source prompt to ALL fetched items (no budget limit)
 
     # Build a domain→source_id lookup for website sources (best-effort)
     website_domain_map: dict[str, int] = {}

@@ -48,6 +48,8 @@ STRINGS: dict[str, str] = {
     "btn_rewrite_oneliner": "⚡ یک‌خطی (بدون رسانه)",
     "btn_rewrite_formal": "📰 رسمی",
     "btn_rewrite_custom": "✍️ دستورالعمل دلخواه",
+    "btn_translate_persian": "🌐 ترجمه به فارسی",
+    "translating": "⏳ در حال ترجمه به فارسی...",
     "enter_rewrite_prompt": "دستورالعمل بازنویسی خود را بنویسید:",
     "rewriting": "⏳ در حال بازنویسی با هوش مصنوعی...",
     "rewrite_error": "❌ خطا در بازنویسی: {error}",

@@ -48,6 +48,8 @@ STRINGS: dict[str, str] = {
     "btn_rewrite_oneliner": "⚡ One-liner (no media)",
     "btn_rewrite_formal": "📰 Formal",
     "btn_rewrite_custom": "✍️ Custom Prompt",
+    "btn_translate_persian": "🌐 Translate to Persian",
+    "translating": "⏳ Translating to Persian...",
     "enter_rewrite_prompt": "Enter your rewrite instructions:",
     "rewriting": "⏳ Rewriting with AI...",
     "rewrite_error": "❌ Rewrite failed: {error}",

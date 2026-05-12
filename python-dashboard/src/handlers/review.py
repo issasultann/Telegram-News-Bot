@@ -28,7 +28,7 @@ from src.keyboards.review import (
     CategoryPickCD, ChannelPickCD, ReviewActionCD, RewriteTypeCD,
     ScreenshotPickCD, SourceTypeCD, TopicCD,
     build_category_picker, build_channel_picker, build_no_items_keyboard,
-    build_review_keyboard, build_rewrite_keyboard,
+    build_review_keyboard, build_rewrite_keyboard, build_translate_confirm_keyboard,
     build_screenshot_channel_picker, build_source_type_keyboard,
     build_topic_keyboard,
 )
@@ -163,14 +163,30 @@ async def _advance_to_next(
 
     item = await get_next_item(session, src_filter, tp_filter)
 
-    # ── Auto-apply source custom_prompt for items not yet processed ───────────
-    if item and not getattr(item, "ai_processed", False) and item.source_id:
+    # ── Auto-apply source custom_prompt / global Persian translate ─────────────
+    if item and not getattr(item, "ai_processed", False):
         try:
-            src_res = await session.execute(select(Source).where(Source.id == item.source_id))
-            src = src_res.scalar_one_or_none()
-            if src and src.custom_prompt and src.custom_prompt.strip():
-                from src.ai import apply_prompt
-                processed = await apply_prompt(item.title or "", item.text or "", src.custom_prompt, session)
+            from src.ai import apply_prompt
+            prompt_to_use: str | None = None
+
+            # 1. Source-level custom prompt
+            if item.source_id:
+                src_res = await session.execute(select(Source).where(Source.id == item.source_id))
+                src = src_res.scalar_one_or_none()
+                if src and src.custom_prompt and src.custom_prompt.strip():
+                    prompt_to_use = src.custom_prompt.strip()
+
+            # 2. Global auto-translate to Persian fallback
+            if not prompt_to_use:
+                auto_fa = await get_setting(session, "auto_translate_fa", "")
+                if auto_fa == "1":
+                    prompt_to_use = (
+                        "این متن خبری را به فارسی روان ترجمه کن. "
+                        "فقط متن ترجمه‌شده را برگردان، هیچ توضیح اضافه‌ای ندهی."
+                    )
+
+            if prompt_to_use:
+                processed = await apply_prompt(item.title or "", item.text or "", prompt_to_use, session)
                 if processed:
                     item.text = processed
                     item.ai_processed = True
@@ -572,6 +588,59 @@ async def cb_back_to_review(
         return
     await callback.answer()
     await _send_review_card(bot, callback.from_user.id, item, db_user, callback.message)
+    await state.set_state(ReviewState.viewing)
+
+
+# ── Translate to Persian ──────────────────────────────────────────────────────
+
+PERSIAN_TRANSLATE_PROMPT = (
+    "این متن خبری را به فارسی روان ترجمه کن. "
+    "فقط متن ترجمه‌شده را برگردان، هیچ توضیح اضافه‌ای ندهی."
+)
+
+
+@router.callback_query(ReviewActionCD.filter(F.action == "tr"))
+async def cb_translate_persian(
+    callback: CallbackQuery,
+    callback_data: ReviewActionCD,
+    state: FSMContext,
+    db_user: User,
+    session: AsyncSession,
+    bot: Bot,
+):
+    """Translate the item text to Persian in-place, then re-show the review card."""
+    if not db_user:
+        await callback.answer()
+        return
+    await callback.answer(t("translating", db_user.lang))
+
+    result = await session.execute(select(Item).where(Item.id == callback_data.iid))
+    item = result.scalar_one_or_none()
+    if not item:
+        return
+
+    try:
+        translated = await _ai_rewrite(
+            item.title or "",
+            item.text or "",
+            "custom",
+            db_user,
+            session,
+            custom_prompt=PERSIAN_TRANSLATE_PROMPT,
+        )
+        item.text = translated
+        item.ai_processed = True
+        await session.commit()
+    except Exception as e:
+        await callback.message.answer(t("rewrite_error", db_user.lang, error=str(e)))
+        return
+
+    data = await state.get_data()
+    await _send_review_card(
+        bot, callback.from_user.id, item, db_user, callback.message,
+        source_filter=data.get("source_filter", "all"),
+        topic_filter=int(data.get("topic_filter", 0)),
+    )
     await state.set_state(ReviewState.viewing)
 
 

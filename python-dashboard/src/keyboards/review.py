@@ -19,7 +19,7 @@ class TopicCD(CallbackData, prefix="tpick"):
 
 
 class ReviewActionCD(CallbackData, prefix="ra"):
-    action: str  # ap|ap_cat|nm|rj|rw|sl|ig|ct|sc
+    action: str  # ap|ap_cat|nm|rj|rw|sl|ig|ct|sc|tr
     iid: int     # item id
 
 
@@ -97,7 +97,7 @@ def build_review_keyboard(item_id: int, source_type: str, lang: str = "fa") -> I
     rows = [
         [ra("btn_approve", "ap"), ra("btn_approve_category", "ap_cat")],
         [ra("btn_publish_no_media", "nm"), ra("btn_reject", "rj")],
-        [ra("btn_rewrite", "rw")],
+        [ra("btn_translate_persian", "tr"), ra("btn_rewrite", "rw")],
         [ra("btn_source_link", "sl"), ra("btn_custom_text", "ct")],
     ]
     if source_type == "twitter":
@@ -125,6 +125,19 @@ def build_rewrite_keyboard(item_id: int, lang: str = "fa") -> InlineKeyboardMark
         [rw("btn_rewrite_formal", "fo"), rw("btn_rewrite_custom", "cu")],
         [back],
     ])
+
+
+def build_translate_confirm_keyboard(item_id: int, lang: str = "fa") -> InlineKeyboardMarkup:
+    """Shown after Persian translation — approve or go back to card."""
+    back = InlineKeyboardButton(
+        text=t("btn_back", lang),
+        callback_data=ReviewActionCD(action="back_review", iid=item_id).pack(),
+    )
+    approve = InlineKeyboardButton(
+        text=t("btn_approve", lang),
+        callback_data=ReviewActionCD(action="ap", iid=item_id).pack(),
+    )
+    return InlineKeyboardMarkup(inline_keyboard=[[approve, back]])
 
 
 # ── Channel picker ─────────────────────────────────────────────────────────────
