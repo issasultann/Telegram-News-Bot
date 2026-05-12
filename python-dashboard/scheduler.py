@@ -143,6 +143,8 @@ async def _run_fetch(session: AsyncSession) -> None:
 
     if twitter_hashtags or twitter_handles:
         bearer_token = await get_setting(session, "twitter_bearer_token") or os.getenv("TWITTER_BEARER_TOKEN", "")
+        rapidapi_key = await get_setting(session, "rapidapi_twitter_key") or os.getenv("RAPIDAPI_TWITTER_KEY", "")
+        twitterapiio_key = await get_setting(session, "twitterapiio_key") or os.getenv("TWITTERAPIIO_KEY", "")
         blacklist_raw = await get_setting(session, "twitter_blacklist", "[]")
         try:
             blacklist = json.loads(blacklist_raw)
@@ -151,7 +153,12 @@ async def _run_fetch(session: AsyncSession) -> None:
         try:
             from src.twitter_scraper import fetch_hashtags
             all_tags = twitter_hashtags + twitter_handles
-            tw_data = await fetch_hashtags(all_tags, bearer_token=bearer_token or None)
+            tw_data = await fetch_hashtags(
+                all_tags,
+                bearer_token=bearer_token or None,
+                rapidapi_key=rapidapi_key or None,
+                twitterapiio_key=twitterapiio_key or None,
+            )
             # fetch_hashtags returns {results: [{hashtag, tweets:[...tweet_objs]}, ...]}
             # Must iterate the nested tweets list inside each hashtag group
             for hashtag_group in tw_data.get("results", []):

@@ -359,22 +359,190 @@ async def _fetch_syndication(tag: str, max_count: int) -> list[dict]:
 
 
 # ── Main entry point ────────────────────────────────────────────────────────
-async def get_tweets_for_hashtag(tag: str, max_count: int = 25, bearer_token: str | None = None) -> list[dict]:
+# ── Strategy 5: RapidAPI twitter241 ────────────────────────────────────────
+async def _fetch_rapidapi_twitter241(tag: str, max_count: int, api_key: str) -> list[dict]:
+    """Use RapidAPI twitter241 (free tier: 500 req/month).
+    Sign up at https://rapidapi.com/davethebeast/api/twitter241
+    Set RAPIDAPI_TWITTER_KEY env var or 'rapidapi_twitter_key' in bot settings.
+    """
+    clean = tag.strip().lstrip("#")
+    try:
+        r = await _http.get(
+            "https://twitter241.p.rapidapi.com/search-v2",
+            params={"type": "Latest", "count": str(min(max_count, 20)), "query": f"#{clean}"},
+            headers={
+                "X-RapidAPI-Key": api_key,
+                "X-RapidAPI-Host": "twitter241.p.rapidapi.com",
+            },
+            timeout=15,
+        )
+        log.info("RapidAPI-twitter241 [%s] status=%d", clean, r.status_code)
+        if r.status_code != 200:
+            log.warning("RapidAPI-twitter241 error: %s", r.text[:200])
+            return []
+        data = r.json()
+        # Response: {"result": {"timeline": {"instructions": [{"entries": [...]}]}}}
+        entries = []
+        try:
+            instructions = data["result"]["timeline"]["instructions"]
+            for instr in instructions:
+                entries.extend(instr.get("entries", []))
+        except (KeyError, TypeError):
+            # Try flat results format
+            entries = data.get("results", data.get("data", []))
+
+        tweets = []
+        seen: set[str] = set()
+        for entry in entries:
+            try:
+                # Nested tweet content path
+                content = entry.get("content", {})
+                item_content = content.get("itemContent", content)
+                tweet_result = item_content.get("tweet_results", {}).get("result", item_content)
+                core = tweet_result.get("core", {})
+                legacy = tweet_result.get("legacy", tweet_result)
+                user_legacy = core.get("user_results", {}).get("result", {}).get("legacy", {})
+
+                text = legacy.get("full_text") or legacy.get("text") or ""
+                if not text or len(text) < 10:
+                    continue
+                tid = legacy.get("id_str") or tweet_result.get("rest_id", "")
+                if not tid:
+                    import hashlib as _h
+                    tid = _h.md5(text.encode()).hexdigest()[:16]
+                if tid in seen:
+                    continue
+                seen.add(tid)
+
+                username = user_legacy.get("screen_name", "unknown")
+                name = user_legacy.get("name", username)
+                tweet_url = f"https://x.com/{username}/status/{tid}" if username != "unknown" else f"https://x.com/search?q=%23{clean}"
+
+                tweets.append({
+                    "id": tid,
+                    "text": text[:500],
+                    "createdAt": legacy.get("created_at", ""),
+                    "url": tweet_url,
+                    "author": {"name": name, "username": username, "profileImageUrl": None},
+                    "metrics": {
+                        "likes": legacy.get("favorite_count", 0),
+                        "retweets": legacy.get("retweet_count", 0),
+                        "replies": legacy.get("reply_count", 0),
+                    },
+                })
+                if len(tweets) >= max_count:
+                    break
+            except Exception:
+                continue
+        log.info("RapidAPI-twitter241 [%s] extracted %d tweets", clean, len(tweets))
+        return tweets
+    except Exception as exc:
+        log.warning("RapidAPI-twitter241 [%s] exception: %s", clean, exc)
+        return []
+
+
+# ── Strategy 6: twitterapi.io (pay-per-use, most reliable) ──────────────────
+async def _fetch_twitterapiio(tag: str, max_count: int, api_key: str) -> list[dict]:
+    """Use twitterapi.io — pay-per-use, ~$0.15 per 1K tweets.
+    Sign up at https://twitterapi.io → get API key → set TWITTERAPIIO_KEY env var
+    or 'twitterapiio_key' in bot settings.
+    """
+    clean = tag.strip().lstrip("#")
+    try:
+        r = await _http.post(
+            "https://api.twitterapi.io/twitter/tweet/advanced_search",
+            headers={
+                "X-API-Key": api_key,
+                "Content-Type": "application/json",
+            },
+            json={
+                "query": f"#{clean} -is:retweet lang:en",
+                "queryType": "Latest",
+            },
+            timeout=20,
+        )
+        log.info("twitterapi.io [%s] status=%d", clean, r.status_code)
+        if r.status_code != 200:
+            log.warning("twitterapi.io error: %s", r.text[:200])
+            return []
+        data = r.json()
+        raw_tweets = data.get("tweets", data.get("data", []))
+        tweets = []
+        seen: set[str] = set()
+        for tw in raw_tweets[:max_count]:
+            text = tw.get("text") or tw.get("full_text") or ""
+            if not text or len(text) < 10:
+                continue
+            tid = str(tw.get("id") or tw.get("id_str") or "")
+            if not tid:
+                import hashlib as _h
+                tid = _h.md5(text.encode()).hexdigest()[:16]
+            if tid in seen:
+                continue
+            seen.add(tid)
+            author = tw.get("author") or tw.get("user") or {}
+            username = author.get("userName") or author.get("screen_name") or author.get("username") or "unknown"
+            name = author.get("name") or username
+            tweets.append({
+                "id": tid,
+                "text": text[:500],
+                "createdAt": tw.get("createdAt") or tw.get("created_at", ""),
+                "url": f"https://x.com/{username}/status/{tid}",
+                "author": {"name": name, "username": username, "profileImageUrl": None},
+                "metrics": {
+                    "likes": tw.get("likeCount") or tw.get("favorite_count", 0),
+                    "retweets": tw.get("retweetCount") or tw.get("retweet_count", 0),
+                    "replies": tw.get("replyCount") or tw.get("reply_count", 0),
+                },
+            })
+        log.info("twitterapi.io [%s] extracted %d tweets", clean, len(tweets))
+        return tweets
+    except Exception as exc:
+        log.warning("twitterapi.io [%s] exception: %s", clean, exc)
+        return []
+
+
+async def get_tweets_for_hashtag(
+    tag: str,
+    max_count: int = 25,
+    bearer_token: str | None = None,
+    rapidapi_key: str | None = None,
+    twitterapiio_key: str | None = None,
+) -> list[dict]:
     clean = tag.strip().lstrip("#")
     cache_key = f"twitter:{clean}"
     cached = _scraper_cache.get(cache_key)
     if cached and time.time() - cached[1] < CACHE_TTL:
         return cached[0]
 
-    # If official bearer token is configured, use it exclusively
+    # Priority 1: Official Twitter API bearer token
     bearer = (bearer_token or os.getenv("TWITTER_BEARER_TOKEN", "")).strip()
     if bearer:
         tweets = await _fetch_official_api(clean, max_count, bearer=bearer)
         if tweets:
             _scraper_cache[cache_key] = (tweets, time.time())
             return tweets
-        log.warning("Official API returned 0 for [%s], falling through to scraping", clean)
+        log.warning("Official API returned 0 for [%s], falling through", clean)
 
+    # Priority 2: twitterapi.io (pay-per-use, most reliable)
+    tio_key = (twitterapiio_key or os.getenv("TWITTERAPIIO_KEY", "")).strip()
+    if tio_key:
+        tweets = await _fetch_twitterapiio(clean, max_count, tio_key)
+        if tweets:
+            _scraper_cache[cache_key] = (tweets, time.time())
+            return tweets
+        log.warning("twitterapi.io returned 0 for [%s], falling through", clean)
+
+    # Priority 3: RapidAPI twitter241 (free tier available)
+    rapid_key = (rapidapi_key or os.getenv("RAPIDAPI_TWITTER_KEY", "")).strip()
+    if rapid_key:
+        tweets = await _fetch_rapidapi_twitter241(clean, max_count, rapid_key)
+        if tweets:
+            _scraper_cache[cache_key] = (tweets, time.time())
+            return tweets
+        log.warning("RapidAPI-twitter241 returned 0 for [%s], falling through to scraping", clean)
+
+    # Priority 4 (fallback): web scraping — free but rate-limited
     # Run all scraping strategies concurrently. Each may individually fail
     # (rate-limit, captcha, dead instance) but together they're resilient.
     # Syndication is intentionally excluded for hashtag queries — it's a
@@ -414,19 +582,34 @@ async def get_tweets_for_hashtag(tag: str, max_count: int = 25, bearer_token: st
     return tweets
 
 
-async def fetch_hashtags(hashtags: list[str], max_per_tag: int = 25, bearer_token: str | None = None) -> dict:
+async def fetch_hashtags(
+    hashtags: list[str],
+    max_per_tag: int = 25,
+    bearer_token: str | None = None,
+    rapidapi_key: str | None = None,
+    twitterapiio_key: str | None = None,
+) -> dict:
     tags = [h.strip().lstrip("#") for h in hashtags if h.strip()]
     if not tags:
         return {"results": [], "useOfficialAPI": False, "error": None}
 
-    using_api = bool((bearer_token or os.getenv("TWITTER_BEARER_TOKEN", "")).strip())
+    using_api = bool(
+        (bearer_token or os.getenv("TWITTER_BEARER_TOKEN", "")).strip()
+        or (twitterapiio_key or os.getenv("TWITTERAPIIO_KEY", "")).strip()
+        or (rapidapi_key or os.getenv("RAPIDAPI_TWITTER_KEY", "")).strip()
+    )
 
     all_results: list[tuple[str, list | Exception]] = []
     for i, tag in enumerate(tags):
         if i > 0:
             await asyncio.sleep(1.5)
         try:
-            tw = await get_tweets_for_hashtag(tag, max_per_tag, bearer_token=bearer_token)
+            tw = await get_tweets_for_hashtag(
+                tag, max_per_tag,
+                bearer_token=bearer_token,
+                rapidapi_key=rapidapi_key,
+                twitterapiio_key=twitterapiio_key,
+            )
             all_results.append((tag, tw))
         except Exception as e:
             all_results.append((tag, e))
