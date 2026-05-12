@@ -90,13 +90,27 @@ async def handle_channel_name(message: Message, state: FSMContext, db_user: User
 
 
 @router.message(ChannelState.add_tag)
-async def handle_channel_tag(message: Message, state: FSMContext, db_user: User):
+async def handle_channel_tag(message: Message, state: FSMContext, db_user: User, bot: Bot):
     tag = message.text.strip()
     if not tag.startswith("@"):
         tag = "@" + tag
     await state.update_data(ch_tag=tag)
+    lang = db_user.lang
+
+    # ── Verify bot has posting rights in this channel ─────────────────────────
+    try:
+        me = await bot.get_me()
+        member = await bot.get_chat_member(chat_id=tag, user_id=me.id)
+        status = member.status  # administrator | creator | member | left | kicked
+        if status in ("administrator", "creator"):
+            await message.answer(t("channel_bot_admin_ok", lang, tag=tag))
+        else:
+            await message.answer(t("channel_bot_not_admin", lang, tag=tag))
+    except Exception as exc:
+        await message.answer(t("channel_bot_check_failed", lang, tag=tag, error=str(exc)[:80]))
+
     await state.set_state(ChannelState.add_signature)
-    await message.answer(t("channel_add_signature", db_user.lang))
+    await message.answer(t("channel_add_signature", lang))
 
 
 @router.message(ChannelState.add_signature)

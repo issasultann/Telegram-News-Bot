@@ -8,9 +8,9 @@ from aiogram import Router
 from aiogram.types import Message
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-
 from src.classifier import classify_item, encode_topic_ids
 from src.db import Item, Source, is_duplicate, mark_seen
+from src.ai import apply_prompt
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -27,7 +27,8 @@ async def handle_channel_post(message: Message, session: AsyncSession):
     """
     chat = message.chat
     chat_id_str = str(chat.id)
-    username = (chat.username or "").lower()
+    chat_id_abs = str(abs(chat.id))  # some sources stored without leading -100
+    username = (chat.username or "").lower().lstrip("@")
 
     result = await session.execute(
         select(Source).where(Source.type == "channel", Source.active == True)
@@ -36,16 +37,23 @@ async def handle_channel_post(message: Message, session: AsyncSession):
 
     matched_source: Source | None = None
     for src in channel_sources:
+        # Normalise stored handle: strip @, lowercase
         handle = src.url_or_handle.strip().lstrip("@").lower()
+        handle_abs = handle.lstrip("-")
         if (
             handle == chat_id_str
-            or handle.lstrip("-") == chat_id_str.lstrip("-")
+            or handle_abs == chat_id_abs
+            or handle_abs == chat_id_str.lstrip("-")
             or (username and handle == username)
         ):
             matched_source = src
             break
 
     if not matched_source:
+        logger.debug(
+            "channel_post from chat %s (@%s) — no matching source found (active channel sources: %d)",
+            chat_id_str, username, len(channel_sources),
+        )
         return
 
     text = message.text or message.caption or ""
@@ -68,12 +76,22 @@ async def handle_channel_post(message: Message, session: AsyncSession):
     except Exception:
         pass
 
+    # Apply source custom_prompt if configured
+    stored_text = text
+    if matched_source.custom_prompt and matched_source.custom_prompt.strip():
+        try:
+            processed = await apply_prompt("", text, matched_source.custom_prompt, session)
+            if processed:
+                stored_text = processed
+        except Exception as perr:
+            logger.debug("channel_post custom_prompt apply failed: %s", perr)
+
     item = Item(
         source_type="channel",
         source_id=matched_source.id,
         source_label=f"@{chat.username}" if chat.username else chat_id_str,
         title="",
-        text=text,
+        text=stored_text,
         url=url,
         media_url=None,
         published_at=message.date.isoformat() if message.date else "",

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db import AsyncSessionLocal, Item, Source, get_setting, is_duplicate, mark_seen
 from src.classifier import classify_item, encode_topic_ids
+from src.ai import apply_prompt
 from sqlalchemy import select
 
 logger = logging.getLogger(__name__)
@@ -51,6 +52,12 @@ async def _run_fetch(session: AsyncSession) -> None:
 
     new_count = 0
     ai_budget = 10  # max AI classify calls per cycle (cost/rate-limit control)
+
+    # Build source_id→custom_prompt lookup
+    source_prompt_map: dict[int, str] = {
+        s.id: s.custom_prompt for s in sources if s.custom_prompt and s.custom_prompt.strip()
+    }
+    prompt_budget = 5  # max AI prompt calls per cycle (cost control)
 
     # Build a domain→source_id lookup for website sources (best-effort)
     website_domain_map: dict[str, int] = {}
@@ -100,12 +107,23 @@ async def _run_fetch(session: AsyncSession) -> None:
                 except Exception:
                     pass
                 resolved_src_id = website_domain_map.get(src_domain) or fallback_website_id
+                item_title = title
+                item_text = description
+                # Apply source custom_prompt if configured
+                if resolved_src_id and resolved_src_id in source_prompt_map and prompt_budget > 0:
+                    try:
+                        processed = await apply_prompt(item_title, item_text, source_prompt_map[resolved_src_id], session)
+                        if processed:
+                            item_text = processed
+                            prompt_budget -= 1
+                    except Exception as perr:
+                        logger.debug("custom_prompt apply failed: %s", perr)
                 item = Item(
                     source_type="website",
                     source_id=resolved_src_id,
                     source_label=art.get("source", ""),
-                    title=title,
-                    text=description,
+                    title=item_title,
+                    text=item_text,
                     url=url,
                     media_url=art.get("imageUrl") or art.get("image_url"),
                     published_at=art.get("publishedAt", ""),
@@ -152,12 +170,21 @@ async def _run_fetch(session: AsyncSession) -> None:
                 tw_src_id = twitter_handle_map.get(author_key)
                 if tw_src_id is None and twitter_sources:
                     tw_src_id = twitter_sources[0].id
+                processed_tweet = tweet_text
+                if tw_src_id and tw_src_id in source_prompt_map and prompt_budget > 0:
+                    try:
+                        processed = await apply_prompt("", tweet_text, source_prompt_map[tw_src_id], session)
+                        if processed:
+                            processed_tweet = processed
+                            prompt_budget -= 1
+                    except Exception as perr:
+                        logger.debug("custom_prompt apply (twitter) failed: %s", perr)
                 item = Item(
                     source_type="twitter",
                     source_id=tw_src_id,
                     source_label=tw.get("author", ""),
                     title="",
-                    text=tweet_text,
+                    text=processed_tweet,
                     url=url,
                     media_url=tw.get("imageUrl") or tw.get("image"),
                     published_at=tw.get("date", ""),

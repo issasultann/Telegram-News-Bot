@@ -30,6 +30,8 @@ class DatabaseMiddleware(BaseMiddleware):
                     from_user = event.message.from_user
                 elif event.callback_query:
                     from_user = event.callback_query.from_user
+                # channel_post has no from_user (posted by the channel itself)
+                # session is already injected above; db_user stays None
 
             if from_user:
                 try:

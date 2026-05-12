@@ -100,16 +100,28 @@ async def get_next_item(session: AsyncSession, source_filter: str, topic_filter:
     return result.scalar_one_or_none()
 
 
+_SOURCE_ICONS = {"twitter": "🐦", "website": "🌐", "channel": "📡", "all": "🗂"}
+
+
 async def _send_review_card(
     bot: Bot,
     chat_id: int,
     item: Item,
     user: User,
     msg_to_edit: Optional[Message] = None,
+    source_filter: str = "all",
+    topic_filter: int = 0,
 ) -> Optional[Message]:
     """Send or edit the review card for the given item."""
     lang = user.lang
     caption = format_review_caption(item, lang)
+
+    # Prepend a small filter indicator so users know what's active
+    icon = _SOURCE_ICONS.get(item.source_type, "📰")
+    src_label = item.source_type.upper() if source_filter != "all" else "ALL"
+    filter_line = f"<code>🔍 {src_label}</code>"
+    caption = f"{filter_line}\n{caption}"
+
     kb = build_review_keyboard(item.id, item.source_type, lang)
 
     sent = None
@@ -151,7 +163,8 @@ async def _advance_to_next(
 
     item = await get_next_item(session, src_filter, tp_filter)
     if not item:
-        text = t("no_items", lang)
+        src_disp = src_filter.upper() if src_filter != "all" else t("btn_all_sources", lang)
+        text = t("no_items", lang) + f"\n\n<code>🔍 {src_disp}</code>"
         kb = build_no_items_keyboard(lang)
         if msg_to_edit:
             try:
@@ -167,7 +180,7 @@ async def _advance_to_next(
         await state.set_state(ReviewState.source_filter)
         return
 
-    sent = await _send_review_card(bot, chat_id, item, user, msg_to_edit)
+    sent = await _send_review_card(bot, chat_id, item, user, msg_to_edit, source_filter=src_filter, topic_filter=tp_filter)
     await state.set_state(ReviewState.viewing)
     if sent:
         await state.update_data(current_msg_id=sent.message_id)
@@ -1089,13 +1102,26 @@ async def cb_category_pick(
 # ── Publish helpers ────────────────────────────────────────────────────────────
 
 async def _get_user_channels(user: User, session: AsyncSession) -> list:
-    """Return channels the user is allowed to post to."""
+    """Return channels the user is allowed to post to.
+
+    Logic:
+    - Admin users → all active channels (unchanged).
+    - Non-admin users with any configured permission → all active channels,
+      UNLESS their channel_ids list is explicitly non-empty, in which case
+      only those specific channels are returned (opt-in per-user restriction).
+    - This fixes the common case where channel_ids defaults to "[]" and
+      non-admin users could never post anywhere.
+    """
     result = await session.execute(select(Channel).where(Channel.active == True))
     all_channels = result.scalars().all()
     if user.is_admin:
         return list(all_channels)
     allowed_ids = user.allowed_channel_ids
-    return [c for c in all_channels if c.id in allowed_ids]
+    if allowed_ids:
+        return [c for c in all_channels if c.id in allowed_ids]
+    # Non-admin with empty channel_ids list → grant access to all channels
+    # (channel_ids restriction is opt-in; empty means "no restriction set")
+    return list(all_channels)
 
 
 async def _publish_to_channels(bot: Bot, item: Item, channels: list, no_media: bool) -> list[str]:
