@@ -162,6 +162,22 @@ async def _advance_to_next(
     lang = user.lang
 
     item = await get_next_item(session, src_filter, tp_filter)
+
+    # ── Auto-apply source custom_prompt for items not yet processed ───────────
+    if item and not getattr(item, "ai_processed", False) and item.source_id:
+        try:
+            src_res = await session.execute(select(Source).where(Source.id == item.source_id))
+            src = src_res.scalar_one_or_none()
+            if src and src.custom_prompt and src.custom_prompt.strip():
+                from src.ai import apply_prompt
+                processed = await apply_prompt(item.title or "", item.text or "", src.custom_prompt, session)
+                if processed:
+                    item.text = processed
+                    item.ai_processed = True
+                    await session.commit()
+        except Exception as _pe:
+            logger.debug("review auto-prompt failed: %s", _pe)
+
     if not item:
         src_disp = src_filter.upper() if src_filter != "all" else t("btn_all_sources", lang)
         text = t("no_items", lang) + f"\n\n<code>🔍 {src_disp}</code>"
@@ -837,7 +853,6 @@ async def handle_custom_text(
 
     await state.update_data(custom_text_item_id=None)
     await state.set_state(ReviewState.viewing)
-    from src.handlers.channels import show_channel_picker_for_item
     await show_channel_picker_for_item(message, db_user, session, item_id, no_media=False)
 
 

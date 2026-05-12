@@ -197,7 +197,10 @@ STRINGS: dict[str, str] = {
     "source_add_target_channels": "📡 Select output channels for auto-routing.\nItems from this source will be sent to selected channels automatically.\nTick channels then press Confirm:",
     "btn_confirm_target_channels": "✅ Confirm Selection",
     "no_channels_for_routing": "No channels configured yet — skipping routing step.",
-    "source_channel_hint": "ℹ️ The bot must be added as an admin to the Telegram channel.\nEnter the channel username (e.g. @news_channel) or numeric ID:",
+    "source_channel_hint": "📡 <b>Telegram Channel Source</b>\n\n<b>Before continuing:</b>\n1. Open your Telegram channel\n2. Go to Administrators → Add Admin\n3. Add this bot as admin (at minimum \"Post Messages\")\n\nThen enter the channel username (e.g. @my_news_ch) or numeric ID (-100...):",
+    "source_channel_bot_ok": "✅ Bot confirmed as admin in {tag} — channel source is ready.",
+    "source_channel_bot_not_admin": "⚠️ Bot is NOT admin in {tag}.\nPosts from this channel won't be captured until you add the bot as admin.\nSaved anyway — fix admin status then resend any message in the channel.",
+    "source_channel_bot_check_failed": "⚠️ Could not verify bot status in {tag}: {error}\nMake sure the bot is a member/admin. Saved anyway.",
     "source_saved": "✅ Source saved.",
     "source_deleted": "🗑 Source deleted.",
 

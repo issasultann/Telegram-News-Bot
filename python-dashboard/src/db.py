@@ -111,6 +111,7 @@ class Item(Base):
     status = Column(String(20), default="pending")
     reviewed_by = Column(Integer, ForeignKey("users.chat_id"), nullable=True)
     fetched_at = Column(DateTime, default=datetime.utcnow)
+    ai_processed = Column(Boolean, default=False)
 
 
 class DedupHash(Base):
@@ -188,6 +189,7 @@ def _apply_lightweight_migrations(conn) -> None:
         ("channels", "category_id",        "INTEGER"),
         ("sources",  "category_id",        "INTEGER"),
         ("sources",  "target_channel_ids", "TEXT DEFAULT '[]'"),
+        ("items",    "ai_processed",       "BOOLEAN DEFAULT 0"),
     ]
     for table, col, typ in additions:
         try:

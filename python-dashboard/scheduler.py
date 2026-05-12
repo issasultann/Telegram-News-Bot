@@ -110,11 +110,13 @@ async def _run_fetch(session: AsyncSession) -> None:
                 item_title = title
                 item_text = description
                 # Apply source custom_prompt if configured
+                item_ai_processed = False
                 if resolved_src_id and resolved_src_id in source_prompt_map and prompt_budget > 0:
                     try:
                         processed = await apply_prompt(item_title, item_text, source_prompt_map[resolved_src_id], session)
                         if processed:
                             item_text = processed
+                            item_ai_processed = True
                             prompt_budget -= 1
                     except Exception as perr:
                         logger.debug("custom_prompt apply failed: %s", perr)
@@ -124,6 +126,7 @@ async def _run_fetch(session: AsyncSession) -> None:
                     source_label=art.get("source", ""),
                     title=item_title,
                     text=item_text,
+                    ai_processed=item_ai_processed,
                     url=url,
                     media_url=art.get("imageUrl") or art.get("image_url"),
                     published_at=art.get("publishedAt", ""),
@@ -136,6 +139,7 @@ async def _run_fetch(session: AsyncSession) -> None:
                 new_count += 1
         except Exception as exc:
             logger.warning("Website fetch error: %s", exc)
+
 
     if twitter_hashtags or twitter_handles:
         bearer_token = await get_setting(session, "twitter_bearer_token") or os.getenv("TWITTER_BEARER_TOKEN", "")
@@ -170,12 +174,14 @@ async def _run_fetch(session: AsyncSession) -> None:
                 tw_src_id = twitter_handle_map.get(author_key)
                 if tw_src_id is None and twitter_sources:
                     tw_src_id = twitter_sources[0].id
+                tweet_ai_processed = False
                 processed_tweet = tweet_text
                 if tw_src_id and tw_src_id in source_prompt_map and prompt_budget > 0:
                     try:
                         processed = await apply_prompt("", tweet_text, source_prompt_map[tw_src_id], session)
                         if processed:
                             processed_tweet = processed
+                            tweet_ai_processed = True
                             prompt_budget -= 1
                     except Exception as perr:
                         logger.debug("custom_prompt apply (twitter) failed: %s", perr)
@@ -185,6 +191,7 @@ async def _run_fetch(session: AsyncSession) -> None:
                     source_label=tw.get("author", ""),
                     title="",
                     text=processed_tweet,
+                    ai_processed=tweet_ai_processed,
                     url=url,
                     media_url=tw.get("imageUrl") or tw.get("image"),
                     published_at=tw.get("date", ""),

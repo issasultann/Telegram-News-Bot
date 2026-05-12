@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
-from aiogram import Router, F
+from aiogram import Bot, Router, F
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
@@ -84,16 +84,35 @@ async def cb_source_type_selected(
     await state.set_state(SourceState.add_url)
     lang = db_user.lang
     if stype == "channel":
-        await callback.message.answer(t("source_channel_hint", lang))
-    await callback.message.answer(t("source_add_url", lang))
+        # hint already contains the "enter URL" instruction
+        await callback.message.answer(t("source_channel_hint", lang), parse_mode="HTML")
+    else:
+        await callback.message.answer(t("source_add_url", lang))
     await callback.answer()
 
 
 @router.message(SourceState.add_url)
-async def handle_source_url(message: Message, state: FSMContext, db_user: User):
-    await state.update_data(src_url=message.text.strip())
+async def handle_source_url(message: Message, state: FSMContext, db_user: User, bot: Bot):
+    url = message.text.strip()
+    await state.update_data(src_url=url)
+    lang = db_user.lang
+    data = await state.get_data()
+
+    # ── For channel sources, verify bot is admin ────────────────────────────
+    if data.get("src_type") == "channel":
+        tag = url if url.startswith("@") or url.lstrip("-").isdigit() else f"@{url}"
+        try:
+            me = await bot.get_me()
+            member = await bot.get_chat_member(chat_id=tag, user_id=me.id)
+            if member.status in ("administrator", "creator"):
+                await message.answer(t("source_channel_bot_ok", lang, tag=tag))
+            else:
+                await message.answer(t("source_channel_bot_not_admin", lang, tag=tag))
+        except Exception as exc:
+            await message.answer(t("source_channel_bot_check_failed", lang, tag=tag, error=str(exc)[:80]))
+
     await state.set_state(SourceState.add_language)
-    await message.answer(t("source_add_language", db_user.lang))
+    await message.answer(t("source_add_language", lang))
 
 
 @router.message(SourceState.add_language)
