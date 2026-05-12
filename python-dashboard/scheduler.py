@@ -152,56 +152,68 @@ async def _run_fetch(session: AsyncSession) -> None:
             from src.twitter_scraper import fetch_hashtags
             all_tags = twitter_hashtags + twitter_handles
             tw_data = await fetch_hashtags(all_tags, bearer_token=bearer_token or None)
-            tweets = tw_data.get("results", [])
-            for tw in tweets:
-                author = tw.get("author", "")
-                if author and any(b.lstrip("@") == author.lstrip("@") for b in blacklist):
-                    continue
-                url = tw.get("url", "")
-                title = tw.get("text", tw.get("snippet", ""))[:200]
-                if await is_duplicate(session, url, title):
-                    continue
-                tweet_text = tw.get("text", tw.get("snippet", ""))
-                use_ai = ai_budget > 0
-                try:
-                    topic_ids = await classify_item("", tweet_text, session, use_ai_fallback=use_ai)
-                    if use_ai:
-                        ai_budget -= 1
-                except Exception as cerr:
-                    logger.debug("classify failed: %s", cerr)
-                    topic_ids = []
-                author_key = tw.get("author", "").lstrip("@").lower()
-                tw_src_id = twitter_handle_map.get(author_key)
-                if tw_src_id is None and twitter_sources:
-                    tw_src_id = twitter_sources[0].id
-                tweet_ai_processed = False
-                processed_tweet = tweet_text
-                if tw_src_id and tw_src_id in source_prompt_map and prompt_budget > 0:
+            # fetch_hashtags returns {results: [{hashtag, tweets:[...tweet_objs]}, ...]}
+            # Must iterate the nested tweets list inside each hashtag group
+            for hashtag_group in tw_data.get("results", []):
+                hashtag_tag = hashtag_group.get("hashtag", "")
+                # Assign src_id for this hashtag group
+                group_src_id = twitter_handle_map.get(hashtag_tag.lower())
+                if group_src_id is None and twitter_sources:
+                    group_src_id = twitter_sources[0].id
+                for tw in hashtag_group.get("tweets", []):
+                    # author is a nested dict: {name, username, profileImageUrl}
+                    author_obj = tw.get("author") or {}
+                    author_username = author_obj.get("username", "") if isinstance(author_obj, dict) else str(author_obj)
+                    author_name = author_obj.get("name", author_username) if isinstance(author_obj, dict) else author_username
+                    if author_username and any(b.lstrip("@") == author_username.lstrip("@") for b in blacklist):
+                        continue
+                    url = tw.get("url", "")
+                    tweet_text = (tw.get("text") or tw.get("snippet") or "").strip()
+                    title = tweet_text[:200]
+                    if not tweet_text:
+                        continue
+                    if await is_duplicate(session, url, title):
+                        continue
+                    use_ai = ai_budget > 0
                     try:
-                        processed = await apply_prompt("", tweet_text, source_prompt_map[tw_src_id], session)
-                        if processed:
-                            processed_tweet = processed
-                            tweet_ai_processed = True
-                            prompt_budget -= 1
-                    except Exception as perr:
-                        logger.debug("custom_prompt apply (twitter) failed: %s", perr)
-                item = Item(
-                    source_type="twitter",
-                    source_id=tw_src_id,
-                    source_label=tw.get("author", ""),
-                    title="",
-                    text=processed_tweet,
-                    ai_processed=tweet_ai_processed,
-                    url=url,
-                    media_url=tw.get("imageUrl") or tw.get("image"),
-                    published_at=tw.get("date", ""),
-                    topic_ids=encode_topic_ids(topic_ids),
-                    status="pending",
-                    fetched_at=datetime.utcnow(),
-                )
-                session.add(item)
-                await mark_seen(session, url, title)
-                new_count += 1
+                        topic_ids = await classify_item("", tweet_text, session, use_ai_fallback=use_ai)
+                        if use_ai:
+                            ai_budget -= 1
+                    except Exception as cerr:
+                        logger.debug("classify failed: %s", cerr)
+                        topic_ids = []
+                    # Resolve src_id: prefer per-author match, else hashtag group's src
+                    author_key = author_username.lstrip("@").lower()
+                    tw_src_id = twitter_handle_map.get(author_key) or group_src_id
+                    tweet_ai_processed = False
+                    processed_tweet = tweet_text
+                    if tw_src_id and tw_src_id in source_prompt_map and prompt_budget > 0:
+                        try:
+                            processed = await apply_prompt("", tweet_text, source_prompt_map[tw_src_id], session)
+                            if processed:
+                                processed_tweet = processed
+                                tweet_ai_processed = True
+                                prompt_budget -= 1
+                        except Exception as perr:
+                            logger.debug("custom_prompt apply (twitter) failed: %s", perr)
+                    display_label = f"@{author_username}" if author_username else f"#{hashtag_tag}"
+                    item = Item(
+                        source_type="twitter",
+                        source_id=tw_src_id,
+                        source_label=display_label,
+                        title="",
+                        text=processed_tweet,
+                        ai_processed=tweet_ai_processed,
+                        url=url,
+                        media_url=tw.get("imageUrl") or tw.get("image"),
+                        published_at=tw.get("createdAt") or tw.get("date", ""),
+                        topic_ids=encode_topic_ids(topic_ids),
+                        status="pending",
+                        fetched_at=datetime.utcnow(),
+                    )
+                    session.add(item)
+                    await mark_seen(session, url, title)
+                    new_count += 1
         except Exception as exc:
             logger.warning("Twitter fetch error: %s", exc)
 
