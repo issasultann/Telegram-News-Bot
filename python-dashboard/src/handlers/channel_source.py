@@ -78,11 +78,17 @@ async def handle_channel_post(message: Message, session: AsyncSession):
 
     # Apply source custom_prompt if configured
     stored_text = text
+    ai_processed = False
     if matched_source.custom_prompt and matched_source.custom_prompt.strip():
         try:
             processed = await apply_prompt("", text, matched_source.custom_prompt, session)
             if processed:
                 stored_text = processed
+                ai_processed = True
+                logger.info(
+                    "channel_post: prompt applied for @%s — original %d chars → processed %d chars",
+                    chat.username or chat.id, len(text), len(processed),
+                )
         except Exception as perr:
             logger.debug("channel_post custom_prompt apply failed: %s", perr)
 
@@ -92,6 +98,7 @@ async def handle_channel_post(message: Message, session: AsyncSession):
         source_label=f"@{chat.username}" if chat.username else chat_id_str,
         title="",
         text=stored_text,
+        ai_processed=ai_processed,
         url=url,
         media_url=None,
         published_at=message.date.isoformat() if message.date else "",
