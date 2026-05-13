@@ -321,25 +321,42 @@ async def log_event(
 
 # ── User helpers ───────────────────────────────────────────────────────────────
 
+def _preset_admin_ids() -> set[int]:
+    """Read comma-separated chat IDs from ADMIN_CHAT_IDS env var."""
+    raw = os.getenv("ADMIN_CHAT_IDS", "")
+    ids: set[int] = set()
+    for part in raw.split(","):
+        part = part.strip()
+        if part.lstrip("-").isdigit():
+            ids.add(int(part))
+    return ids
+
+
 async def get_or_create_user(session: AsyncSession, chat_id: int, username: Optional[str]) -> tuple:
-    """Return (user, is_new). Auto-promotes first user to admin."""
+    """Return (user, is_new). Auto-promotes first user and any ADMIN_CHAT_IDS to admin."""
     result = await session.execute(select(User).where(User.chat_id == chat_id))
     user = result.scalar_one_or_none()
     if user:
         if username and user.username != username:
             user.username = username
-            await session.commit()
+        # Ensure preset admins always have full rights (survives DB resets)
+        if chat_id in _preset_admin_ids() and not user.is_admin:
+            user.is_admin = True
+            user.section_permissions = json.dumps(["review", "channels", "statistics", "settings", "sources"])
+        await session.commit()
         return user, False
 
     count_result = await session.execute(select(User))
     is_first = len(count_result.scalars().all()) == 0
+    is_preset_admin = chat_id in _preset_admin_ids()
+    grant_admin = is_first or is_preset_admin
 
     user = User(
         chat_id=chat_id,
         username=username,
         lang="en",
-        is_admin=is_first,
-        section_permissions=json.dumps(["review", "channels", "statistics", "settings", "sources"]) if is_first else "[]",
+        is_admin=grant_admin,
+        section_permissions=json.dumps(["review", "channels", "statistics", "settings", "sources"]) if grant_admin else "[]",
         channel_ids="[]",
     )
     session.add(user)
