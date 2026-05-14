@@ -96,14 +96,19 @@ class TypeCategoryCD(CallbackData, prefix="typcat"):
 
 # ── Settings main menu ─────────────────────────────────────────────────────────
 
-def build_settings_menu(lang: str = "fa") -> InlineKeyboardMarkup:
+def build_settings_menu(lang: str = "fa", auto_fa: bool = False) -> InlineKeyboardMarkup:
     def btn(key: str, action: str) -> InlineKeyboardButton:
         return InlineKeyboardButton(
             text=t(key, lang),
             callback_data=SettingsCD(action=action).pack(),
         )
     from src.keyboards.main_menu import back_to_main_btn
+    state_label = "✅ ON" if auto_fa else "❌ OFF"
     return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text=t("btn_auto_translate_fa", lang, state=state_label),
+            callback_data=SettingsCD(action="toggle_auto_fa").pack(),
+        )],
         [btn("btn_master_prompt", "master_prompt")],
         [btn("btn_api_keys", "api_keys")],
         [btn("btn_users_perms", "users")],

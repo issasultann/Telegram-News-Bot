@@ -39,7 +39,8 @@ class SettingsState(StatesGroup):
 async def show_settings_menu(callback: CallbackQuery, user: User, session: AsyncSession, state: FSMContext):
     await state.clear()
     lang = user.lang
-    kb = build_settings_menu(lang)
+    auto_fa = (await get_setting(session, "auto_translate_fa", "")) == "1"
+    kb = build_settings_menu(lang, auto_fa=auto_fa)
     try:
         await callback.message.edit_text(t("settings_menu", lang), reply_markup=kb, parse_mode="HTML")
     except Exception:
@@ -52,6 +53,21 @@ async def cb_settings_main(callback: CallbackQuery, state: FSMContext, db_user: 
     if not db_user or not db_user.has_permission("settings"):
         await callback.answer(t("no_permission", db_user.lang if db_user else "fa"), show_alert=True)
         return
+    await show_settings_menu(callback, db_user, session, state)
+
+
+# ── Auto-translate toggle ──────────────────────────────────────────────
+
+@router.callback_query(SettingsCD.filter(F.action == "toggle_auto_fa"))
+async def cb_toggle_auto_fa(callback: CallbackQuery, state: FSMContext, db_user: User, session: AsyncSession):
+    if not db_user or not db_user.has_permission("settings"):
+        await callback.answer(t("no_permission", db_user.lang if db_user else "fa"), show_alert=True)
+        return
+    current = (await get_setting(session, "auto_translate_fa", "")) == "1"
+    new_val = "" if current else "1"
+    await set_setting(session, "auto_translate_fa", new_val)
+    state_label = "✅ ON" if new_val == "1" else "❌ OFF"
+    await callback.answer(f"🌐 Auto-translate: {state_label}", show_alert=True)
     await show_settings_menu(callback, db_user, session, state)
 
 

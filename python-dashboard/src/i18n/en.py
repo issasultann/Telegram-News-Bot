@@ -105,6 +105,7 @@ STRINGS: dict[str, str] = {
 
     # ── Settings ───────────────────────────────────────────────────────────────
     "settings_menu": "⚙️ <b>Settings</b>\nChoose a section:",
+    "btn_auto_translate_fa": "🌐 Auto-translate to Persian: {state}",
     "btn_master_prompt": "🧠 AI Memory (Master Prompt)",
     "btn_api_keys": "🔑 API Keys",
     "btn_users_perms": "👥 Users & Permissions",
