@@ -163,36 +163,31 @@ async def _advance_to_next(
 
     item = await get_next_item(session, src_filter, tp_filter)
 
-    # ── Auto-apply source custom_prompt / global Persian translate ─────────────
-    if item and not getattr(item, "ai_processed", False):
+    # ── Auto-process: rewrite (source prompt) then translate to Persian ──────────
+    if item:
         try:
-            from src.ai import apply_prompt
-            prompt_to_use: str | None = None
+            from src.ai import process_item_text, _is_persian
+            auto_fa = (await get_setting(session, "auto_translate_fa", "")).strip()
+            already_persian = _is_persian(item.text or "")
+            needs_processing = (not item.ai_processed) or (auto_fa == "1" and not already_persian)
 
-            # 1. Source-level custom prompt
-            if item.source_id:
-                src_res = await session.execute(select(Source).where(Source.id == item.source_id))
-                src = src_res.scalar_one_or_none()
-                if src and src.custom_prompt and src.custom_prompt.strip():
-                    prompt_to_use = src.custom_prompt.strip()
+            if needs_processing:
+                src_prompt: str | None = None
+                if not item.ai_processed and item.source_id:
+                    src_res = await session.execute(select(Source).where(Source.id == item.source_id))
+                    src_obj = src_res.scalar_one_or_none()
+                    if src_obj and (src_obj.custom_prompt or "").strip():
+                        src_prompt = src_obj.custom_prompt.strip()
 
-            # 2. Global auto-translate to Persian fallback
-            if not prompt_to_use:
-                auto_fa = await get_setting(session, "auto_translate_fa", "")
-                if auto_fa == "1":
-                    prompt_to_use = (
-                        "این متن خبری را به فارسی روان ترجمه کن. "
-                        "فقط متن ترجمه‌شده را برگردان، هیچ توضیح اضافه‌ای ندهی."
-                    )
-
-            if prompt_to_use:
-                processed = await apply_prompt(item.title or "", item.text or "", prompt_to_use, session)
-                if processed:
-                    item.text = processed
+                new_text, changed = await process_item_text(
+                    item.title or "", item.text or "", src_prompt, session
+                )
+                if changed:
+                    item.text = new_text
                     item.ai_processed = True
                     await session.commit()
         except Exception as _pe:
-            logger.debug("review auto-prompt failed: %s", _pe)
+            logger.warning("review auto-process failed: %s", _pe)
 
     if not item:
         src_disp = src_filter.upper() if src_filter != "all" else t("btn_all_sources", lang)

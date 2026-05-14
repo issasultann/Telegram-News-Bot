@@ -10,6 +10,53 @@ from src.db import get_setting
 
 logger = logging.getLogger(__name__)
 
+_PERSIAN_PROMPT = (
+    "این متن خبری را به فارسی روان ترجمه کن. "
+    "فقط متن ترجمه‌شده را برگردان، هیچ توضیح اضافه‌ای ندهی."
+)
+
+
+def _is_persian(text: str) -> bool:
+    """Return True if text already contains >15% Persian/Arabic Unicode chars."""
+    if not text:
+        return False
+    persian_chars = sum(1 for c in text if "\u0600" <= c <= "\u06ff")
+    return (persian_chars / len(text)) > 0.15
+
+
+async def process_item_text(
+    title: str,
+    text: str,
+    src_prompt: str | None,
+    session: AsyncSession,
+) -> tuple[str, bool]:
+    """Two-step pipeline used at fetch time and in the review safety net.
+
+    Step 1 — if *src_prompt* is set, apply it (rewrite / format the English text).
+    Step 2 — if ``auto_translate_fa`` setting is ``"1"`` and the text is not
+              already in Persian, translate it.
+
+    Returns ``(final_text, changed)`` where *changed* is True if any step
+    modified the text.
+    """
+    current = text
+    changed = False
+
+    if src_prompt and src_prompt.strip():
+        result = await apply_prompt(title, current, src_prompt.strip(), session)
+        if result:
+            current = result
+            changed = True
+
+    auto_fa = (await get_setting(session, "auto_translate_fa", "")).strip()
+    if auto_fa == "1" and not _is_persian(current):
+        result = await apply_prompt("", current, _PERSIAN_PROMPT, session)
+        if result:
+            current = result
+            changed = True
+
+    return current, changed
+
 
 async def apply_prompt(
     title: str,

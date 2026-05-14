@@ -9,8 +9,8 @@ from aiogram.types import Message
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.classifier import classify_item, encode_topic_ids
-from src.db import Item, Source, get_setting, is_duplicate, mark_seen
-from src.ai import apply_prompt
+from src.db import Item, Source, is_duplicate, mark_seen
+from src.ai import process_item_text
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -76,29 +76,19 @@ async def handle_channel_post(message: Message, session: AsyncSession):
     except Exception:
         pass
 
-    # Apply source custom_prompt; fallback to global auto-translate to Persian
+    # Step 1: source prompt rewrite → Step 2: Persian translation (via process_item_text)
     stored_text = text
     ai_processed = False
-    src_prompt = (matched_source.custom_prompt or "").strip()
-    if not src_prompt:
-        _auto_fa = await get_setting(session, "auto_translate_fa", "")
-        if _auto_fa == "1":
-            src_prompt = (
-                "این متن خبری را به فارسی روان ترجمه کن. "
-                "فقط متن ترجمه‌شده را برگردان، هیچ توضیح اضافه‌ای ندهی."
+    src_prompt = (matched_source.custom_prompt or "").strip() or None
+    try:
+        stored_text, ai_processed = await process_item_text("", text, src_prompt, session)
+        if ai_processed:
+            logger.info(
+                "channel_post: processed for @%s — original %d chars → %d chars",
+                chat.username or chat.id, len(text), len(stored_text),
             )
-    if src_prompt:
-        try:
-            processed = await apply_prompt("", text, src_prompt, session)
-            if processed:
-                stored_text = processed
-                ai_processed = True
-                logger.info(
-                    "channel_post: prompt applied for @%s — original %d chars → processed %d chars",
-                    chat.username or chat.id, len(text), len(processed),
-                )
-        except Exception as perr:
-            logger.debug("channel_post prompt apply failed: %s", perr)
+    except Exception as perr:
+        logger.warning("channel_post process_item_text failed: %s", perr)
 
     item = Item(
         source_type="channel",

@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db import AsyncSessionLocal, Item, Source, get_setting, is_duplicate, mark_seen
 from src.classifier import classify_item, encode_topic_ids
-from src.ai import apply_prompt
+from src.ai import apply_prompt, process_item_text
 from sqlalchemy import select
 
 logger = logging.getLogger(__name__)
@@ -59,12 +59,6 @@ async def _run_fetch(session: AsyncSession) -> None:
     }
     prompt_budget = 9999  # apply source prompt to ALL fetched items (no budget limit)
 
-    # Global auto-translate to Persian (used when source has no custom_prompt)
-    _auto_fa = await get_setting(session, "auto_translate_fa", "")
-    global_auto_prompt = (
-        "این متن خبری را به فارسی روان ترجمه کن. "
-        "فقط متن ترجمه‌شده را برگردان، هیچ توضیح اضافه‌ای ندهی."
-    ) if _auto_fa == "1" else None
 
     # Build a domain→source_id lookup for website sources (best-effort)
     website_domain_map: dict[str, int] = {}
@@ -116,19 +110,14 @@ async def _run_fetch(session: AsyncSession) -> None:
                 resolved_src_id = website_domain_map.get(src_domain) or fallback_website_id
                 item_title = title
                 item_text = description
-                # Apply source custom_prompt; fallback to global auto-translate
                 item_ai_processed = False
                 _src_prompt = (source_prompt_map.get(resolved_src_id) if resolved_src_id else None)
-                _prompt_to_use = _src_prompt or global_auto_prompt
-                if _prompt_to_use and prompt_budget > 0:
-                    try:
-                        processed = await apply_prompt(item_title, item_text, _prompt_to_use, session)
-                        if processed:
-                            item_text = processed
-                            item_ai_processed = True
-                            prompt_budget -= 1
-                    except Exception as perr:
-                        logger.debug("custom_prompt/auto-translate apply failed: %s", perr)
+                try:
+                    item_text, item_ai_processed = await process_item_text(
+                        item_title, item_text, _src_prompt, session
+                    )
+                except Exception as perr:
+                    logger.warning("scheduler website process_item_text failed: %s", perr)
                 item = Item(
                     source_type="website",
                     source_id=resolved_src_id,
@@ -204,16 +193,12 @@ async def _run_fetch(session: AsyncSession) -> None:
                     tweet_ai_processed = False
                     processed_tweet = tweet_text
                     _tw_src_prompt = (source_prompt_map.get(tw_src_id) if tw_src_id else None)
-                    _tw_prompt = _tw_src_prompt or global_auto_prompt
-                    if _tw_prompt and prompt_budget > 0:
-                        try:
-                            processed = await apply_prompt("", tweet_text, _tw_prompt, session)
-                            if processed:
-                                processed_tweet = processed
-                                tweet_ai_processed = True
-                                prompt_budget -= 1
-                        except Exception as perr:
-                            logger.debug("auto-translate (twitter) failed: %s", perr)
+                    try:
+                        processed_tweet, tweet_ai_processed = await process_item_text(
+                            "", tweet_text, _tw_src_prompt, session
+                        )
+                    except Exception as perr:
+                        logger.warning("scheduler twitter process_item_text failed: %s", perr)
                     display_label = f"@{author_username}" if author_username else f"#{hashtag_tag}"
                     item = Item(
                         source_type="twitter",
