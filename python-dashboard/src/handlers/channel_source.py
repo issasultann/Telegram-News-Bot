@@ -9,7 +9,7 @@ from aiogram.types import Message
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.classifier import classify_item, encode_topic_ids
-from src.db import Item, Source, is_duplicate, mark_seen
+from src.db import Item, Source, get_setting, is_duplicate, mark_seen
 from src.ai import apply_prompt
 
 logger = logging.getLogger(__name__)
@@ -76,12 +76,20 @@ async def handle_channel_post(message: Message, session: AsyncSession):
     except Exception:
         pass
 
-    # Apply source custom_prompt if configured
+    # Apply source custom_prompt; fallback to global auto-translate to Persian
     stored_text = text
     ai_processed = False
-    if matched_source.custom_prompt and matched_source.custom_prompt.strip():
+    src_prompt = (matched_source.custom_prompt or "").strip()
+    if not src_prompt:
+        _auto_fa = await get_setting(session, "auto_translate_fa", "")
+        if _auto_fa == "1":
+            src_prompt = (
+                "این متن خبری را به فارسی روان ترجمه کن. "
+                "فقط متن ترجمه‌شده را برگردان، هیچ توضیح اضافه‌ای ندهی."
+            )
+    if src_prompt:
         try:
-            processed = await apply_prompt("", text, matched_source.custom_prompt, session)
+            processed = await apply_prompt("", text, src_prompt, session)
             if processed:
                 stored_text = processed
                 ai_processed = True
@@ -90,7 +98,7 @@ async def handle_channel_post(message: Message, session: AsyncSession):
                     chat.username or chat.id, len(text), len(processed),
                 )
         except Exception as perr:
-            logger.debug("channel_post custom_prompt apply failed: %s", perr)
+            logger.debug("channel_post prompt apply failed: %s", perr)
 
     item = Item(
         source_type="channel",
