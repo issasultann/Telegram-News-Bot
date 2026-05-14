@@ -836,6 +836,10 @@ async def _ai_rewrite(title: str, text: str, mode: str, user: User, session: Asy
     if src_prompt:
         prompt = src_prompt + "\n\n" + prompt
 
+    # Prepend global master_prompt (AI Memory) if set
+    master = (await get_setting(session, "master_prompt", "")).strip()
+    full_prompt = f"{master}\n\n---\n\n{prompt}" if master else prompt
+
     model = await get_setting(session, "translation_model", "llama-3.1-8b-instant")
     groq_key = await get_setting(session, "groq_api_key") or os.getenv("GROQ_API_KEY", "")
 
@@ -846,7 +850,7 @@ async def _ai_rewrite(title: str, text: str, mode: str, user: User, session: Asy
             resp = await client.chat.completions.create(
                 model=model,
                 messages=[
-                    {"role": "system", "content": prompt},
+                    {"role": "system", "content": full_prompt},
                     {"role": "user", "content": f"Title: {title}\n\nText: {text}"},
                 ],
                 max_tokens=800,
@@ -863,7 +867,7 @@ async def _ai_rewrite(title: str, text: str, mode: str, user: User, session: Asy
             logger.warning("Groq blocked locally, falling back to proxy: %s", e)
 
     # Path B: fall back to the deployed Railway endpoint (unblocked)
-    return await _ai_rewrite_via_proxy(title, text, prompt, model)
+    return await _ai_rewrite_via_proxy(title, text, full_prompt, model)
 
 
 async def _ai_rewrite_via_proxy(title: str, text: str, user_prompt: str, model: str) -> str:

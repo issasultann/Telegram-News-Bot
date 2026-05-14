@@ -42,11 +42,11 @@ async def apply_prompt(
     # Build system message: master_prompt (global memory) + task prompt
     master = (await get_setting(session, "master_prompt", "")).strip()
     full_system = f"{master}\n\n---\n\n{prompt.strip()}" if master else prompt.strip()
+    model = (await get_setting(session, "translation_model", "")).strip() or "llama-3.1-8b-instant"
 
     # Path A — direct Groq SDK
     try:
         import groq as groq_sdk
-        model = (await get_setting(session, "translation_model", "")).strip() or "llama-3.1-8b-instant"
         client = groq_sdk.AsyncGroq(api_key=groq_key)
         resp = await client.chat.completions.create(
             model=model,
@@ -81,8 +81,8 @@ async def apply_prompt(
                 json={
                     "title": title[:500],
                     "description": text[:2500],
-                    "userPrompt": prompt.strip(),
-                    "model": "llama-3.1-8b-instant",
+                    "userPrompt": full_system,
+                    "model": model,
                 },
             )
             if r.status_code != 200:
