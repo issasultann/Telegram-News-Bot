@@ -113,7 +113,7 @@ async def _run_fetch(session: AsyncSession) -> None:
                 item_ai_processed = False
                 _src_prompt = (source_prompt_map.get(resolved_src_id) if resolved_src_id else None)
                 try:
-                    item_text, item_ai_processed = await process_item_text(
+                    item_title, item_text, item_ai_processed = await process_item_text(
                         item_title, item_text, _src_prompt, session
                     )
                 except Exception as perr:
@@ -194,7 +194,7 @@ async def _run_fetch(session: AsyncSession) -> None:
                     processed_tweet = tweet_text
                     _tw_src_prompt = (source_prompt_map.get(tw_src_id) if tw_src_id else None)
                     try:
-                        processed_tweet, tweet_ai_processed = await process_item_text(
+                        _, processed_tweet, tweet_ai_processed = await process_item_text(
                             "", tweet_text, _tw_src_prompt, session
                         )
                     except Exception as perr:

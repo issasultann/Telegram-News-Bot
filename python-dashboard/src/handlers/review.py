@@ -70,22 +70,42 @@ def format_review_caption(item: Item, lang: str) -> str:
 def format_post_text(item: Item, channel: Channel) -> str:
     """Format final publish text with channel emojis + signature."""
     body = item.text or item.title or ""
+    if not body.strip():
+        return ""
+
     paragraphs = [p.strip() for p in body.split("\n\n") if p.strip()]
-    mid = channel.mid_emoji + " " if channel.mid_emoji else ""
-    formatted = "\n\n".join(f"{mid}{p}" for p in paragraphs)
+    if not paragraphs:
+        return ""
 
-    parts = []
-    if channel.first_emoji:
-        parts.append(channel.first_emoji)
-    if item.title and item.text and item.title != item.text:
-        parts.append(f"<b>{item.title}</b>")
-    parts.append(formatted or body)
+    mid = (channel.mid_emoji + " ") if channel.mid_emoji else ""
+    formatted_paragraphs = [f"{mid}{p}" if mid else p for p in paragraphs]
+
+    has_sep_title = (
+        item.title and item.text
+        and item.title.strip() != item.text.strip()
+        and item.title.strip() not in item.text.strip()
+    )
+
+    lines = []
+    if has_sep_title:
+        title_line = f"<b>{item.title}</b>"
+        if channel.first_emoji:
+            title_line = f"{channel.first_emoji} {title_line}"
+        lines.append(title_line)
+        lines.append("\n\n".join(formatted_paragraphs))
+    else:
+        body_block = "\n\n".join(formatted_paragraphs)
+        if channel.first_emoji:
+            body_block = f"{channel.first_emoji} {body_block}"
+        lines.append(body_block)
+
     if channel.end_emoji:
-        parts.append(channel.end_emoji)
-    if channel.signature:
-        parts.append(f"\n{channel.signature}")
+        lines[-1] = lines[-1].rstrip() + f"\n{channel.end_emoji}"
 
-    return "\n\n".join(p for p in parts if p)
+    if channel.signature:
+        lines.append(channel.signature)
+
+    return "\n\n".join(p for p in lines if p)
 
 
 async def get_next_item(session: AsyncSession, source_filter: str, topic_filter: int) -> Optional[Item]:
@@ -179,11 +199,13 @@ async def _advance_to_next(
                     if src_obj and (src_obj.custom_prompt or "").strip():
                         src_prompt = src_obj.custom_prompt.strip()
 
-                new_text, changed = await process_item_text(
+                new_title, new_text, changed = await process_item_text(
                     item.title or "", item.text or "", src_prompt, session
                 )
                 if changed:
                     item.text = new_text
+                    if new_title and new_title != (item.title or ""):
+                        item.title = new_title
                     item.ai_processed = True
                     await session.commit()
         except Exception as _pe:

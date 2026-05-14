@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,8 +13,23 @@ logger = logging.getLogger(__name__)
 
 _PERSIAN_PROMPT = (
     "این متن خبری را به فارسی روان ترجمه کن. "
-    "فقط متن ترجمه‌شده را برگردان، هیچ توضیح اضافه‌ای ندهی."
+    "فقط متن ترجمه‌شده را مستقیم برگردان. "
+    "هیچ برچسبی مثل 'ترجمه:' یا 'Translation:' اضافه نکن."
 )
+
+_LABEL_RE = re.compile(
+    r'^\s*(ترجمه|translation|بازنویسی|rewrite|خروجی|output|متن ترجمه شده|متن ترجمه‌شده)\s*:\s*',
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def _clean_ai_output(text: str) -> str:
+    """Strip label prefixes (e.g. 'ترجمه:') that the AI sometimes echoes back."""
+    text = text.strip()
+    text = _LABEL_RE.sub('', text)
+    # Also strip bold markdown label variants: **ترجمه:**
+    text = re.sub(r'^\*{1,2}[^*]+\*{1,2}\s*:\s*', '', text, flags=re.IGNORECASE)
+    return text.strip()
 
 
 def _is_persian(text: str) -> bool:
@@ -29,33 +45,39 @@ async def process_item_text(
     text: str,
     src_prompt: str | None,
     session: AsyncSession,
-) -> tuple[str, bool]:
-    """Two-step pipeline used at fetch time and in the review safety net.
+) -> tuple[str, str, bool]:
+    """Two-step pipeline: source-prompt rewrite → Persian translation.
 
     Step 1 — if *src_prompt* is set, apply it (rewrite / format the English text).
-    Step 2 — if ``auto_translate_fa`` setting is ``"1"`` and the text is not
-              already in Persian, translate it.
+    Step 2 — if ``auto_translate_fa`` == ``"1"`` and the text is not already
+              Persian, translate body AND title to Persian.
 
-    Returns ``(final_text, changed)`` where *changed* is True if any step
-    modified the text.
+    Returns ``(new_title, new_text, changed)``.
     """
-    current = text
+    current_title = title
+    current_text = text
     changed = False
 
     if src_prompt and src_prompt.strip():
-        result = await apply_prompt(title, current, src_prompt.strip(), session)
+        result = await apply_prompt(title, current_text, src_prompt.strip(), session)
         if result:
-            current = result
+            current_text = result
             changed = True
 
     auto_fa = (await get_setting(session, "auto_translate_fa", "")).strip()
-    if auto_fa == "1" and not _is_persian(current):
-        result = await apply_prompt("", current, _PERSIAN_PROMPT, session)
-        if result:
-            current = result
-            changed = True
+    if auto_fa == "1":
+        if not _is_persian(current_text):
+            result = await apply_prompt("", current_text, _PERSIAN_PROMPT, session)
+            if result:
+                current_text = result
+                changed = True
+        if current_title and not _is_persian(current_title):
+            result = await apply_prompt("", current_title, _PERSIAN_PROMPT, session)
+            if result:
+                current_title = result
+                changed = True
 
-    return current, changed
+    return current_title, current_text, changed
 
 
 async def apply_prompt(
@@ -104,7 +126,7 @@ async def apply_prompt(
             max_tokens=1024,
             temperature=0.3,
         )
-        result = (resp.choices[0].message.content or "").strip()
+        result = _clean_ai_output(resp.choices[0].message.content or "")
         if result:
             return result
     except Exception as exc:
@@ -135,7 +157,7 @@ async def apply_prompt(
             if r.status_code != 200:
                 return None
             data = r.json()
-            result = (data.get("description") or data.get("title") or "").strip()
+            result = _clean_ai_output(data.get("description") or data.get("title") or "")
             return result or None
     except Exception as exc:
         logger.warning("apply_prompt proxy error: %s", exc)

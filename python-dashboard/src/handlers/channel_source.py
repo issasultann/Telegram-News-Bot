@@ -81,7 +81,7 @@ async def handle_channel_post(message: Message, session: AsyncSession):
     ai_processed = False
     src_prompt = (matched_source.custom_prompt or "").strip() or None
     try:
-        stored_text, ai_processed = await process_item_text("", text, src_prompt, session)
+        _, stored_text, ai_processed = await process_item_text("", text, src_prompt, session)
         if ai_processed:
             logger.info(
                 "channel_post: processed for @%s — original %d chars → %d chars",
