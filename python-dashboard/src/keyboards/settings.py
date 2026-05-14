@@ -104,6 +104,7 @@ def build_settings_menu(lang: str = "fa") -> InlineKeyboardMarkup:
         )
     from src.keyboards.main_menu import back_to_main_btn
     return InlineKeyboardMarkup(inline_keyboard=[
+        [btn("btn_master_prompt", "master_prompt")],
         [btn("btn_api_keys", "api_keys")],
         [btn("btn_users_perms", "users")],
         [btn("btn_channels_cfg", "channels")],

@@ -105,6 +105,7 @@ STRINGS: dict[str, str] = {
 
     # ── Settings ───────────────────────────────────────────────────────────────
     "settings_menu": "⚙️ <b>تنظیمات</b>\nبخش مورد نظر را انتخاب کنید:",
+    "btn_master_prompt": "🧠 حافظه هوش مصنوعی (پرامپت اصلی)",
     "btn_api_keys": "🔑 کلیدهای API",
     "btn_users_perms": "👥 کاربران و دسترسی‌ها",
     "btn_watermarks": "🖼 واترمارک‌ها",
@@ -122,6 +123,15 @@ STRINGS: dict[str, str] = {
     "btn_set_groq_key": "🧠 کلید Groq/OpenAI {status}",
     "btn_set_twitter_key": "🐦 کلید Twitter/X {status}",
     "btn_set_translation_model": "🌐 مدل ترجمه: {model}",
+
+    # ── Master Prompt (AI Memory) ───────────────────────────────────────────────
+    "master_prompt_menu": "🧠 <b>حافظه هوش مصنوعی — پرامپت اصلی</b>\n\nاین متن به ابتدای هر دستور هوش مصنوعی اضافه می‌شود.\nاز آن برای تعریف سمت‌ها، افراد و اطلاعات به‌روز استفاده کنید.\n\n<b>فعلی:</b>\n<code>{prompt}</code>",
+    "master_prompt_empty": "(تنظیم نشده)",
+    "btn_edit_master_prompt": "✏️ ویرایش پرامپت",
+    "btn_clear_master_prompt": "🗑 پاک کردن",
+    "enter_master_prompt": "متن پرامپت اصلی را بفرستید.\nاین متن به هر دستور ترجمه/بازنویسی اضافه می‌شود.\n\nمثال:\n<i>دونالد ترامپ رئیس‌جمهور فعلی آمریکا است (۲۰۲۵). علی خامنه‌ای رهبر عالی ایران است.</i>\n\nبرای پاک کردن /skip بفرستید:",
+    "master_prompt_saved": "✅ پرامپت اصلی ذخیره شد.",
+    "master_prompt_cleared": "🗑 پرامپت اصلی پاک شد.",
     "enter_bot_token": "توکن ربات تلگرام را وارد کنید\n(از @BotFather دریافت کنید):",
     "enter_groq_key": "کلید Groq API را وارد کنید:",
     "enter_twitter_key": "کلید Bearer Token توییتر را وارد کنید:",
@@ -155,6 +165,7 @@ STRINGS: dict[str, str] = {
     "channel_add_first_emoji": "ایموجی ابتدا را وارد کنید (مثال: 🔴)\nیا /skip:",
     "channel_add_mid_emoji": "ایموجی وسط (پاراگراف) را وارد کنید\nیا /skip:",
     "channel_add_end_emoji": "ایموجی انتها را وارد کنید\nیا /skip:",
+    "channel_add_prompt": "پرامپت اختصاصی برای این کانال (اختیاری).\nمحتوا قبل انتشار در این کانال با این پرامپت بازنویسی می‌شود.\n\nمثال: <i>این خبر را به فارسی رسمی برای کانال خبری بازنویسی کن</i>\n\nیا /skip:",
     "channel_add_category": "دسته‌بندی کانال را انتخاب کنید:",
     "channel_bot_admin_ok": "✅ بات در {tag} ادمین است — ارسال پست امکان‌پذیر است.",
     "channel_bot_not_admin": "⚠️ بات در {tag} ادمین نیست. لطفاً بات را به عنوان ادمین اضافه کنید تا بتواند پست ارسال کند. می‌توانید ذخیره کنید و بعداً تصحیح نمایید.",

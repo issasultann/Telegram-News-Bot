@@ -59,6 +59,13 @@ async def _run_fetch(session: AsyncSession) -> None:
     }
     prompt_budget = 9999  # apply source prompt to ALL fetched items (no budget limit)
 
+    # Global auto-translate to Persian (used when source has no custom_prompt)
+    _auto_fa = await get_setting(session, "auto_translate_fa", "")
+    global_auto_prompt = (
+        "این متن خبری را به فارسی روان ترجمه کن. "
+        "فقط متن ترجمه‌شده را برگردان، هیچ توضیح اضافه‌ای ندهی."
+    ) if _auto_fa == "1" else None
+
     # Build a domain→source_id lookup for website sources (best-effort)
     website_domain_map: dict[str, int] = {}
     for s in website_sources:
@@ -109,17 +116,19 @@ async def _run_fetch(session: AsyncSession) -> None:
                 resolved_src_id = website_domain_map.get(src_domain) or fallback_website_id
                 item_title = title
                 item_text = description
-                # Apply source custom_prompt if configured
+                # Apply source custom_prompt; fallback to global auto-translate
                 item_ai_processed = False
-                if resolved_src_id and resolved_src_id in source_prompt_map and prompt_budget > 0:
+                _src_prompt = (source_prompt_map.get(resolved_src_id) if resolved_src_id else None)
+                _prompt_to_use = _src_prompt or global_auto_prompt
+                if _prompt_to_use and prompt_budget > 0:
                     try:
-                        processed = await apply_prompt(item_title, item_text, source_prompt_map[resolved_src_id], session)
+                        processed = await apply_prompt(item_title, item_text, _prompt_to_use, session)
                         if processed:
                             item_text = processed
                             item_ai_processed = True
                             prompt_budget -= 1
                     except Exception as perr:
-                        logger.debug("custom_prompt apply failed: %s", perr)
+                        logger.debug("custom_prompt/auto-translate apply failed: %s", perr)
                 item = Item(
                     source_type="website",
                     source_id=resolved_src_id,
@@ -194,15 +203,17 @@ async def _run_fetch(session: AsyncSession) -> None:
                     tw_src_id = twitter_handle_map.get(author_key) or group_src_id
                     tweet_ai_processed = False
                     processed_tweet = tweet_text
-                    if tw_src_id and tw_src_id in source_prompt_map and prompt_budget > 0:
+                    _tw_src_prompt = (source_prompt_map.get(tw_src_id) if tw_src_id else None)
+                    _tw_prompt = _tw_src_prompt or global_auto_prompt
+                    if _tw_prompt and prompt_budget > 0:
                         try:
-                            processed = await apply_prompt("", tweet_text, source_prompt_map[tw_src_id], session)
+                            processed = await apply_prompt("", tweet_text, _tw_prompt, session)
                             if processed:
                                 processed_tweet = processed
                                 tweet_ai_processed = True
                                 prompt_budget -= 1
                         except Exception as perr:
-                            logger.debug("custom_prompt apply (twitter) failed: %s", perr)
+                            logger.debug("auto-translate (twitter) failed: %s", perr)
                     display_label = f"@{author_username}" if author_username else f"#{hashtag_tag}"
                     item = Item(
                         source_type="twitter",

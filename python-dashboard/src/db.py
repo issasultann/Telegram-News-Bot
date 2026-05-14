@@ -69,6 +69,7 @@ class Channel(Base):
     watermark_data = Column(Text, nullable=True)       # base64-encoded PNG bytes
     watermark_enabled = Column(Boolean, default=False)
     category_id = Column(Integer, ForeignKey("topics.id"), nullable=True)
+    custom_prompt = Column(Text, default="")  # applied to content at publish time
     active = Column(Boolean, default=True)
 
 
@@ -190,6 +191,7 @@ def _apply_lightweight_migrations(conn) -> None:
         ("sources",  "category_id",        "INTEGER"),
         ("sources",  "target_channel_ids", "TEXT DEFAULT '[]'"),
         ("items",    "ai_processed",       "BOOLEAN DEFAULT 0"),
+        ("channels", "custom_prompt",       "TEXT DEFAULT ''"),
     ]
     for table, col, typ in additions:
         try:

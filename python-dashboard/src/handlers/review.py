@@ -701,7 +701,7 @@ async def cb_rewrite_oneliner(
         await callback.message.answer(t("rewrite_error", lang, error=str(e)))
         return
 
-    links = await _publish_to_channels(bot, item, channels, no_media=True)
+    links = await _publish_to_channels(bot, item, channels, no_media=True, session=session)
     item.status = "published"
     item.reviewed_by = db_user.chat_id
     await session.commit()
@@ -967,7 +967,7 @@ async def cb_approve(
                 routed = [c for c in all_channels if c.id in target_ids]
                 if routed:
                     await callback.answer()
-                    links = await _publish_to_channels(bot, item, routed, no_media=False)
+                    links = await _publish_to_channels(bot, item, routed, no_media=False, session=session)
                     item.status = "published"
                     item.reviewed_by = db_user.chat_id
                     await session.commit()
@@ -1008,7 +1008,7 @@ async def cb_approve(
                 routed = [c for c in all_channels if getattr(c, "category_id", None) in matched_cat_ids]
                 if routed:
                     await callback.answer()
-                    links = await _publish_to_channels(bot, item, routed, no_media=False)
+                    links = await _publish_to_channels(bot, item, routed, no_media=False, session=session)
                     item.status = "published"
                     item.reviewed_by = db_user.chat_id
                     await session.commit()
@@ -1126,7 +1126,7 @@ async def cb_channel_pick(
     else:
         target_channels = [c for c in channels if c.id == callback_data.cid]
 
-    links = await _publish_to_channels(bot, item, target_channels, no_media)
+    links = await _publish_to_channels(bot, item, target_channels, no_media, session=session)
     item.status = "published"
     item.reviewed_by = db_user.chat_id
     await session.commit()
@@ -1173,7 +1173,7 @@ async def cb_category_pick(
         await callback.message.answer("No channels in this category.")
         return
 
-    links = await _publish_to_channels(bot, item, target_channels, no_media=False)
+    links = await _publish_to_channels(bot, item, target_channels, no_media=False, session=session)
     item.status = "published"
     item.reviewed_by = db_user.chat_id
     await session.commit()
@@ -1218,12 +1218,15 @@ async def _get_user_channels(user: User, session: AsyncSession) -> list:
     return list(all_channels)
 
 
-async def _publish_to_channels(bot: Bot, item: Item, channels: list, no_media: bool) -> list[str]:
+async def _publish_to_channels(
+    bot: Bot, item: Item, channels: list, no_media: bool,
+    session: AsyncSession | None = None,
+) -> list[str]:
     """Publish item to one or more channels. Returns list of post links."""
     links = []
     for channel in channels:
         try:
-            link = await _send_to_channel(bot, item, channel, no_media)
+            link = await _send_to_channel(bot, item, channel, no_media, session=session)
             if link:
                 links.append(link)
         except Exception as e:
@@ -1231,15 +1234,33 @@ async def _publish_to_channels(bot: Bot, item: Item, channels: list, no_media: b
     return links
 
 
-async def _send_to_channel(bot: Bot, item: Item, channel: Channel, no_media: bool) -> Optional[str]:
+async def _send_to_channel(
+    bot: Bot, item: Item, channel: Channel, no_media: bool,
+    session: AsyncSession | None = None,
+) -> Optional[str]:
     """Send a single item to a Telegram channel. Returns post link.
 
     If the channel has an enabled watermark and the item has a photo, we
     download the photo, overlay the watermark via Pillow, and send the
     result as in-memory bytes. Any failure in the watermark step falls
     back to sending the original media URL.
+    If the channel has a custom_prompt, the item text is rewritten by it
+    before formatting (without mutating the DB record).
     """
-    text = format_post_text(item, channel)
+    # Apply channel-specific prompt if configured (non-destructive copy)
+    publish_item = item
+    ch_prompt = getattr(channel, "custom_prompt", "") or ""
+    if ch_prompt.strip() and session:
+        try:
+            from src.ai import apply_prompt
+            rewritten = await apply_prompt(item.title or "", item.text or "", ch_prompt.strip(), session)
+            if rewritten:
+                import copy
+                publish_item = copy.copy(item)
+                publish_item.text = rewritten
+        except Exception as _cpe:
+            logger.debug("channel custom_prompt apply failed: %s", _cpe)
+    text = format_post_text(publish_item, channel)
     chat_id = channel.tag
 
     sent = None

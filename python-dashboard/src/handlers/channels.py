@@ -34,6 +34,7 @@ class ChannelState(StatesGroup):
     add_first_emoji = State()
     add_mid_emoji = State()
     add_end_emoji = State()
+    add_prompt = State()         # optional AI prompt for this channel
     add_category = State()      # waits for ChannelCategoryCD callback
     add_type_category = State()      # user typing a new category name (add flow)
     upload_watermark = State()
@@ -138,9 +139,17 @@ async def handle_channel_mid_emoji(message: Message, state: FSMContext, db_user:
 
 
 @router.message(ChannelState.add_end_emoji)
-async def handle_channel_end_emoji(message: Message, state: FSMContext, db_user: User, session: AsyncSession):
+async def handle_channel_end_emoji(message: Message, state: FSMContext, db_user: User):
     val = "" if message.text.strip() == "/skip" else message.text.strip()
     await state.update_data(ch_end_emoji=val)
+    await state.set_state(ChannelState.add_prompt)
+    await message.answer(t("channel_add_prompt", db_user.lang), parse_mode="HTML")
+
+
+@router.message(ChannelState.add_prompt)
+async def handle_channel_prompt(message: Message, state: FSMContext, db_user: User, session: AsyncSession):
+    val = "" if message.text.strip() == "/skip" else message.text.strip()
+    await state.update_data(ch_prompt=val)
     await state.set_state(ChannelState.add_category)
     lang = db_user.lang
     result = await session.execute(select(Topic))
@@ -172,6 +181,7 @@ async def cb_channel_category_pick(
         first_emoji=data.get("ch_first_emoji", ""),
         mid_emoji=data.get("ch_mid_emoji", ""),
         end_emoji=data.get("ch_end_emoji", ""),
+        custom_prompt=data.get("ch_prompt", ""),
         category_id=category_id,
         active=True,
     )
@@ -234,6 +244,7 @@ async def handle_type_category_channel_add(
         first_emoji=data.get("ch_first_emoji", ""),
         mid_emoji=data.get("ch_mid_emoji", ""),
         end_emoji=data.get("ch_end_emoji", ""),
+        custom_prompt=data.get("ch_prompt", ""),
         category_id=topic.id,
         active=True,
     )

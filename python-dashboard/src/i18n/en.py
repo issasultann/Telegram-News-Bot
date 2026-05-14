@@ -105,6 +105,7 @@ STRINGS: dict[str, str] = {
 
     # ── Settings ───────────────────────────────────────────────────────────────
     "settings_menu": "⚙️ <b>Settings</b>\nChoose a section:",
+    "btn_master_prompt": "🧠 AI Memory (Master Prompt)",
     "btn_api_keys": "🔑 API Keys",
     "btn_users_perms": "👥 Users & Permissions",
     "btn_watermarks": "🖼 Watermarks",
@@ -122,6 +123,15 @@ STRINGS: dict[str, str] = {
     "btn_set_groq_key": "🧠 Groq/OpenAI Key {status}",
     "btn_set_twitter_key": "🐦 Twitter Bearer Token {status}",
     "btn_set_translation_model": "🌐 Translation Model: {model}",
+
+    # ── Master Prompt (AI Memory) ───────────────────────────────────────────────
+    "master_prompt_menu": "🧠 <b>AI Memory — Master Prompt</b>\n\nThis text is prepended to every AI call as global context.\nUse it to define current positions, roles, locations, and facts the AI should always know.\n\n<b>Current:</b>\n<code>{prompt}</code>",
+    "master_prompt_empty": "(not set)",
+    "btn_edit_master_prompt": "✏️ Edit Master Prompt",
+    "btn_clear_master_prompt": "🗑 Clear",
+    "enter_master_prompt": "Send the new master prompt text.\nThis is prepended to every AI translation/rewrite as background context.\n\nExample:\n<i>Donald Trump is the current US President (2025). Ali Khamenei is the Supreme Leader of Iran.</i>\n\nSend /skip to clear it:",
+    "master_prompt_saved": "✅ Master prompt saved.",
+    "master_prompt_cleared": "🗑 Master prompt cleared.",
     "enter_bot_token": "Enter your Telegram Bot Token\n(get it from @BotFather):",
     "enter_groq_key": "Enter your Groq API key:",
     "enter_twitter_key": "Enter your Twitter Bearer Token:",
@@ -155,6 +165,7 @@ STRINGS: dict[str, str] = {
     "channel_add_first_emoji": "Enter first emoji (e.g. 🔴)\nor /skip:",
     "channel_add_mid_emoji": "Enter middle emoji (used before each paragraph)\nor /skip:",
     "channel_add_end_emoji": "Enter end emoji\nor /skip:",
+    "channel_add_prompt": "Enter a custom AI prompt for this channel (optional).\nContent will be rewritten by this prompt before publishing to this channel.\n\nExample: <i>Rewrite this news in formal Persian for a news channel</i>\n\nor /skip:",
     "channel_add_category": "Select channel category\nor skip:",
     "channel_bot_admin_ok": "✅ Bot is admin in {tag} — posting will work.",
     "channel_bot_not_admin": "⚠️ Bot is NOT admin in {tag}. Please add the bot as an admin so it can post. You can still save and fix this later.",

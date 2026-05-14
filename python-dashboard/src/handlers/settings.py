@@ -33,6 +33,7 @@ class SettingsState(StatesGroup):
     add_topic_en = State()
     add_topic_fa = State()
     enter_log_channel = State()
+    enter_master_prompt = State()
 
 
 async def show_settings_menu(callback: CallbackQuery, user: User, session: AsyncSession, state: FSMContext):
@@ -52,6 +53,80 @@ async def cb_settings_main(callback: CallbackQuery, state: FSMContext, db_user: 
         await callback.answer(t("no_permission", db_user.lang if db_user else "fa"), show_alert=True)
         return
     await show_settings_menu(callback, db_user, session, state)
+
+
+# ── AI Memory (Master Prompt) ────────────────────────────────────────────────
+
+def _build_master_prompt_keyboard(lang: str) -> InlineKeyboardMarkup:
+    from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+    from src.keyboards.settings import SettingsCD
+    back = InlineKeyboardButton(text=t("btn_back", lang), callback_data=SettingsCD(action="settings").pack())
+    edit = InlineKeyboardButton(text=t("btn_edit_master_prompt", lang), callback_data=SettingsCD(action="edit_master_prompt").pack())
+    clear = InlineKeyboardButton(text=t("btn_clear_master_prompt", lang), callback_data=SettingsCD(action="clear_master_prompt").pack())
+    return InlineKeyboardMarkup(inline_keyboard=[[edit, clear], [back]])
+
+
+@router.callback_query(SettingsCD.filter(F.action == "master_prompt"))
+async def cb_master_prompt_menu(callback: CallbackQuery, db_user: User, session: AsyncSession):
+    if not db_user or not db_user.has_permission("settings"):
+        await callback.answer(t("no_permission", db_user.lang if db_user else "fa"), show_alert=True)
+        return
+    lang = db_user.lang
+    current = (await get_setting(session, "master_prompt", "")).strip()
+    display = current or t("master_prompt_empty", lang)
+    kb = _build_master_prompt_keyboard(lang)
+    try:
+        await callback.message.edit_text(
+            t("master_prompt_menu", lang, prompt=display), reply_markup=kb, parse_mode="HTML"
+        )
+    except Exception:
+        await callback.message.answer(
+            t("master_prompt_menu", lang, prompt=display), reply_markup=kb, parse_mode="HTML"
+        )
+    await callback.answer()
+
+
+@router.callback_query(SettingsCD.filter(F.action == "edit_master_prompt"))
+async def cb_edit_master_prompt(callback: CallbackQuery, state: FSMContext, db_user: User):
+    if not db_user:
+        await callback.answer()
+        return
+    await state.set_state(SettingsState.enter_master_prompt)
+    await callback.message.answer(t("enter_master_prompt", db_user.lang), parse_mode="HTML")
+    await callback.answer()
+
+
+@router.message(SettingsState.enter_master_prompt)
+async def handle_master_prompt(message: Message, state: FSMContext, db_user: User, session: AsyncSession):
+    if not db_user:
+        return
+    lang = db_user.lang
+    if message.text.strip() == "/skip":
+        await set_setting(session, "master_prompt", "")
+        await state.clear()
+        await message.answer(t("master_prompt_cleared", lang))
+        return
+    await set_setting(session, "master_prompt", message.text.strip())
+    await state.clear()
+    await message.answer(t("master_prompt_saved", lang))
+
+
+@router.callback_query(SettingsCD.filter(F.action == "clear_master_prompt"))
+async def cb_clear_master_prompt(callback: CallbackQuery, db_user: User, session: AsyncSession):
+    if not db_user:
+        await callback.answer()
+        return
+    await set_setting(session, "master_prompt", "")
+    await callback.answer(t("master_prompt_cleared", db_user.lang), show_alert=True)
+    lang = db_user.lang
+    kb = _build_master_prompt_keyboard(lang)
+    try:
+        await callback.message.edit_text(
+            t("master_prompt_menu", lang, prompt=t("master_prompt_empty", lang)),
+            reply_markup=kb, parse_mode="HTML"
+        )
+    except Exception:
+        pass
 
 
 # ── API Keys ───────────────────────────────────────────────────────────────────
